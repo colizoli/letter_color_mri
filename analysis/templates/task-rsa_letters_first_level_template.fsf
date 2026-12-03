@@ -118,7 +118,7 @@ set fmri(norm_yn) 0
 set fmri(perfsub_yn) 0
 
 # Highpass temporal filtering
-set fmri(temphp_yn) 1
+set fmri(temphp_yn) 0
 
 # Lowpass temporal filtering
 set fmri(templp_yn) 0
@@ -308,7 +308,7 @@ set fmri(convolve1) 3
 set fmri(convolve_phase1) 0
 
 # Apply temporal filtering (EV 1)
-set fmri(tempfilt_yn1) 1
+set fmri(tempfilt_yn1) 0
 
 # Add temporal derivative (EV 1)
 set fmri(deriv_yn1) 0
@@ -505,7 +505,7 @@ set fmri(convolve2) 3
 set fmri(convolve_phase2) 0
 
 # Apply temporal filtering (EV 2)
-set fmri(tempfilt_yn2) 1
+set fmri(tempfilt_yn2) 0
 
 # Add temporal derivative (EV 2)
 set fmri(deriv_yn2) 0
@@ -702,7 +702,7 @@ set fmri(convolve3) 3
 set fmri(convolve_phase3) 0
 
 # Apply temporal filtering (EV 3)
-set fmri(tempfilt_yn3) 1
+set fmri(tempfilt_yn3) 0
 
 # Add temporal derivative (EV 3)
 set fmri(deriv_yn3) 0
@@ -899,7 +899,7 @@ set fmri(convolve4) 3
 set fmri(convolve_phase4) 0
 
 # Apply temporal filtering (EV 4)
-set fmri(tempfilt_yn4) 1
+set fmri(tempfilt_yn4) 0
 
 # Add temporal derivative (EV 4)
 set fmri(deriv_yn4) 0
@@ -1096,7 +1096,7 @@ set fmri(convolve5) 3
 set fmri(convolve_phase5) 0
 
 # Apply temporal filtering (EV 5)
-set fmri(tempfilt_yn5) 1
+set fmri(tempfilt_yn5) 0
 
 # Add temporal derivative (EV 5)
 set fmri(deriv_yn5) 0
@@ -1293,7 +1293,7 @@ set fmri(convolve6) 3
 set fmri(convolve_phase6) 0
 
 # Apply temporal filtering (EV 6)
-set fmri(tempfilt_yn6) 1
+set fmri(tempfilt_yn6) 0
 
 # Add temporal derivative (EV 6)
 set fmri(deriv_yn6) 0
@@ -1490,7 +1490,7 @@ set fmri(convolve7) 3
 set fmri(convolve_phase7) 0
 
 # Apply temporal filtering (EV 7)
-set fmri(tempfilt_yn7) 1
+set fmri(tempfilt_yn7) 0
 
 # Add temporal derivative (EV 7)
 set fmri(deriv_yn7) 0
@@ -1687,19 +1687,13 @@ set fmri(convolve8) 3
 set fmri(convolve_phase8) 0
 
 # Apply temporal filtering (EV 8)
-set fmri(tempfilt_yn8) 1
+set fmri(tempfilt_yn8) 0
 
 # Add temporal derivative (EV 8)
 set fmri(deriv_yn8) 0
 
 # Custom EV file (EV 8)
 set fmri(custom8) "[$EV8_FILENAME]"
-
-# Gamma sigma (EV 8)
-set fmri(gammasigma8) 3
-
-# Gamma delay (EV 8)
-set fmri(gammadelay8) 6
 
 # Orthogonalise EV 8 wrt EV 0
 set fmri(ortho8.0) 0
@@ -1890,7 +1884,7 @@ set fmri(convolve9) 3
 set fmri(convolve_phase9) 0
 
 # Apply temporal filtering (EV 9)
-set fmri(tempfilt_yn9) 1
+set fmri(tempfilt_yn9) 0
 
 # Add temporal derivative (EV 9)
 set fmri(deriv_yn9) 0
@@ -2087,7 +2081,7 @@ set fmri(convolve10) 3
 set fmri(convolve_phase10) 0
 
 # Apply temporal filtering (EV 10)
-set fmri(tempfilt_yn10) 1
+set fmri(tempfilt_yn10) 0
 
 # Add temporal derivative (EV 10)
 set fmri(deriv_yn10) 0
@@ -2284,7 +2278,7 @@ set fmri(convolve11) 3
 set fmri(convolve_phase11) 0
 
 # Apply temporal filtering (EV 11)
-set fmri(tempfilt_yn11) 1
+set fmri(tempfilt_yn11) 0
 
 # Add temporal derivative (EV 11)
 set fmri(deriv_yn11) 0
@@ -2481,7 +2475,7 @@ set fmri(convolve12) 3
 set fmri(convolve_phase12) 0
 
 # Apply temporal filtering (EV 12)
-set fmri(tempfilt_yn12) 1
+set fmri(tempfilt_yn12) 0
 
 # Add temporal derivative (EV 12)
 set fmri(deriv_yn12) 0
@@ -2678,7 +2672,7 @@ set fmri(convolve13) 3
 set fmri(convolve_phase13) 0
 
 # Apply temporal filtering (EV 13)
-set fmri(tempfilt_yn13) 1
+set fmri(tempfilt_yn13) 0
 
 # Add temporal derivative (EV 13)
 set fmri(deriv_yn13) 0
@@ -2875,7 +2869,7 @@ set fmri(convolve14) 3
 set fmri(convolve_phase14) 0
 
 # Apply temporal filtering (EV 14)
-set fmri(tempfilt_yn14) 1
+set fmri(tempfilt_yn14) 0
 
 # Add temporal derivative (EV 14)
 set fmri(deriv_yn14) 0
@@ -3072,7 +3066,7 @@ set fmri(convolve15) 3
 set fmri(convolve_phase15) 0
 
 # Apply temporal filtering (EV 15)
-set fmri(tempfilt_yn15) 1
+set fmri(tempfilt_yn15) 0
 
 # Add temporal derivative (EV 15)
 set fmri(deriv_yn15) 0
@@ -3269,7 +3263,7 @@ set fmri(convolve16) 3
 set fmri(convolve_phase16) 0
 
 # Apply temporal filtering (EV 16)
-set fmri(tempfilt_yn16) 1
+set fmri(tempfilt_yn16) 0
 
 # Add temporal derivative (EV 16)
 set fmri(deriv_yn16) 0
@@ -3466,7 +3460,7 @@ set fmri(convolve17) 3
 set fmri(convolve_phase17) 0
 
 # Apply temporal filtering (EV 17)
-set fmri(tempfilt_yn17) 1
+set fmri(tempfilt_yn17) 0
 
 # Add temporal derivative (EV 17)
 set fmri(deriv_yn17) 0
@@ -3663,7 +3657,7 @@ set fmri(convolve18) 3
 set fmri(convolve_phase18) 0
 
 # Apply temporal filtering (EV 18)
-set fmri(tempfilt_yn18) 1
+set fmri(tempfilt_yn18) 0
 
 # Add temporal derivative (EV 18)
 set fmri(deriv_yn18) 0
@@ -3860,7 +3854,7 @@ set fmri(convolve19) 3
 set fmri(convolve_phase19) 0
 
 # Apply temporal filtering (EV 19)
-set fmri(tempfilt_yn19) 1
+set fmri(tempfilt_yn19) 0
 
 # Add temporal derivative (EV 19)
 set fmri(deriv_yn19) 0
@@ -4057,7 +4051,7 @@ set fmri(convolve20) 3
 set fmri(convolve_phase20) 0
 
 # Apply temporal filtering (EV 20)
-set fmri(tempfilt_yn20) 1
+set fmri(tempfilt_yn20) 0
 
 # Add temporal derivative (EV 20)
 set fmri(deriv_yn20) 0
@@ -4254,7 +4248,7 @@ set fmri(convolve21) 3
 set fmri(convolve_phase21) 0
 
 # Apply temporal filtering (EV 21)
-set fmri(tempfilt_yn21) 1
+set fmri(tempfilt_yn21) 0
 
 # Add temporal derivative (EV 21)
 set fmri(deriv_yn21) 0
@@ -4451,7 +4445,7 @@ set fmri(convolve22) 3
 set fmri(convolve_phase22) 0
 
 # Apply temporal filtering (EV 22)
-set fmri(tempfilt_yn22) 1
+set fmri(tempfilt_yn22) 0
 
 # Add temporal derivative (EV 22)
 set fmri(deriv_yn22) 0
@@ -4648,7 +4642,7 @@ set fmri(convolve23) 3
 set fmri(convolve_phase23) 0
 
 # Apply temporal filtering (EV 23)
-set fmri(tempfilt_yn23) 1
+set fmri(tempfilt_yn23) 0
 
 # Add temporal derivative (EV 23)
 set fmri(deriv_yn23) 0
@@ -4845,7 +4839,7 @@ set fmri(convolve24) 3
 set fmri(convolve_phase24) 0
 
 # Apply temporal filtering (EV 24)
-set fmri(tempfilt_yn24) 1
+set fmri(tempfilt_yn24) 0
 
 # Add temporal derivative (EV 24)
 set fmri(deriv_yn24) 0
@@ -5042,7 +5036,7 @@ set fmri(convolve25) 3
 set fmri(convolve_phase25) 0
 
 # Apply temporal filtering (EV 25)
-set fmri(tempfilt_yn25) 1
+set fmri(tempfilt_yn25) 0
 
 # Add temporal derivative (EV 25)
 set fmri(deriv_yn25) 0
@@ -5239,7 +5233,7 @@ set fmri(convolve26) 3
 set fmri(convolve_phase26) 0
 
 # Apply temporal filtering (EV 26)
-set fmri(tempfilt_yn26) 1
+set fmri(tempfilt_yn26) 0
 
 # Add temporal derivative (EV 26)
 set fmri(deriv_yn26) 0
@@ -5436,7 +5430,7 @@ set fmri(convolve27) 3
 set fmri(convolve_phase27) 0
 
 # Apply temporal filtering (EV 27)
-set fmri(tempfilt_yn27) 1
+set fmri(tempfilt_yn27) 0
 
 # Add temporal derivative (EV 27)
 set fmri(deriv_yn27) 0
@@ -5633,7 +5627,7 @@ set fmri(convolve28) 3
 set fmri(convolve_phase28) 0
 
 # Apply temporal filtering (EV 28)
-set fmri(tempfilt_yn28) 1
+set fmri(tempfilt_yn28) 0
 
 # Add temporal derivative (EV 28)
 set fmri(deriv_yn28) 0
@@ -5830,7 +5824,7 @@ set fmri(convolve29) 3
 set fmri(convolve_phase29) 0
 
 # Apply temporal filtering (EV 29)
-set fmri(tempfilt_yn29) 1
+set fmri(tempfilt_yn29) 0
 
 # Add temporal derivative (EV 29)
 set fmri(deriv_yn29) 0
@@ -6027,7 +6021,7 @@ set fmri(convolve30) 3
 set fmri(convolve_phase30) 0
 
 # Apply temporal filtering (EV 30)
-set fmri(tempfilt_yn30) 1
+set fmri(tempfilt_yn30) 0
 
 # Add temporal derivative (EV 30)
 set fmri(deriv_yn30) 0
@@ -6224,7 +6218,7 @@ set fmri(convolve31) 3
 set fmri(convolve_phase31) 0
 
 # Apply temporal filtering (EV 31)
-set fmri(tempfilt_yn31) 1
+set fmri(tempfilt_yn31) 0
 
 # Add temporal derivative (EV 31)
 set fmri(deriv_yn31) 0
@@ -6421,7 +6415,7 @@ set fmri(convolve32) 3
 set fmri(convolve_phase32) 0
 
 # Apply temporal filtering (EV 32)
-set fmri(tempfilt_yn32) 1
+set fmri(tempfilt_yn32) 0
 
 # Add temporal derivative (EV 32)
 set fmri(deriv_yn32) 0
@@ -6618,7 +6612,7 @@ set fmri(convolve33) 3
 set fmri(convolve_phase33) 0
 
 # Apply temporal filtering (EV 33)
-set fmri(tempfilt_yn33) 1
+set fmri(tempfilt_yn33) 0
 
 # Add temporal derivative (EV 33)
 set fmri(deriv_yn33) 0
@@ -6815,7 +6809,7 @@ set fmri(convolve34) 3
 set fmri(convolve_phase34) 0
 
 # Apply temporal filtering (EV 34)
-set fmri(tempfilt_yn34) 1
+set fmri(tempfilt_yn34) 0
 
 # Add temporal derivative (EV 34)
 set fmri(deriv_yn34) 0
@@ -7012,7 +7006,7 @@ set fmri(convolve35) 3
 set fmri(convolve_phase35) 0
 
 # Apply temporal filtering (EV 35)
-set fmri(tempfilt_yn35) 1
+set fmri(tempfilt_yn35) 0
 
 # Add temporal derivative (EV 35)
 set fmri(deriv_yn35) 0
@@ -7209,7 +7203,7 @@ set fmri(convolve36) 3
 set fmri(convolve_phase36) 0
 
 # Apply temporal filtering (EV 36)
-set fmri(tempfilt_yn36) 1
+set fmri(tempfilt_yn36) 0
 
 # Add temporal derivative (EV 36)
 set fmri(deriv_yn36) 0
@@ -7406,7 +7400,7 @@ set fmri(convolve37) 3
 set fmri(convolve_phase37) 0
 
 # Apply temporal filtering (EV 37)
-set fmri(tempfilt_yn37) 1
+set fmri(tempfilt_yn37) 0
 
 # Add temporal derivative (EV 37)
 set fmri(deriv_yn37) 0
@@ -7603,7 +7597,7 @@ set fmri(convolve38) 3
 set fmri(convolve_phase38) 0
 
 # Apply temporal filtering (EV 38)
-set fmri(tempfilt_yn38) 1
+set fmri(tempfilt_yn38) 0
 
 # Add temporal derivative (EV 38)
 set fmri(deriv_yn38) 0
@@ -7800,7 +7794,7 @@ set fmri(convolve39) 3
 set fmri(convolve_phase39) 0
 
 # Apply temporal filtering (EV 39)
-set fmri(tempfilt_yn39) 1
+set fmri(tempfilt_yn39) 0
 
 # Add temporal derivative (EV 39)
 set fmri(deriv_yn39) 0
@@ -7997,7 +7991,7 @@ set fmri(convolve40) 3
 set fmri(convolve_phase40) 0
 
 # Apply temporal filtering (EV 40)
-set fmri(tempfilt_yn40) 1
+set fmri(tempfilt_yn40) 0
 
 # Add temporal derivative (EV 40)
 set fmri(deriv_yn40) 0
@@ -8194,7 +8188,7 @@ set fmri(convolve41) 3
 set fmri(convolve_phase41) 0
 
 # Apply temporal filtering (EV 41)
-set fmri(tempfilt_yn41) 1
+set fmri(tempfilt_yn41) 0
 
 # Add temporal derivative (EV 41)
 set fmri(deriv_yn41) 0
@@ -8391,7 +8385,7 @@ set fmri(convolve42) 3
 set fmri(convolve_phase42) 0
 
 # Apply temporal filtering (EV 42)
-set fmri(tempfilt_yn42) 1
+set fmri(tempfilt_yn42) 0
 
 # Add temporal derivative (EV 42)
 set fmri(deriv_yn42) 0
@@ -8588,7 +8582,7 @@ set fmri(convolve43) 3
 set fmri(convolve_phase43) 0
 
 # Apply temporal filtering (EV 43)
-set fmri(tempfilt_yn43) 1
+set fmri(tempfilt_yn43) 0
 
 # Add temporal derivative (EV 43)
 set fmri(deriv_yn43) 0
@@ -8785,7 +8779,7 @@ set fmri(convolve44) 3
 set fmri(convolve_phase44) 0
 
 # Apply temporal filtering (EV 44)
-set fmri(tempfilt_yn44) 1
+set fmri(tempfilt_yn44) 0
 
 # Add temporal derivative (EV 44)
 set fmri(deriv_yn44) 0
@@ -8982,7 +8976,7 @@ set fmri(convolve45) 3
 set fmri(convolve_phase45) 0
 
 # Apply temporal filtering (EV 45)
-set fmri(tempfilt_yn45) 1
+set fmri(tempfilt_yn45) 0
 
 # Add temporal derivative (EV 45)
 set fmri(deriv_yn45) 0
@@ -9179,7 +9173,7 @@ set fmri(convolve46) 3
 set fmri(convolve_phase46) 0
 
 # Apply temporal filtering (EV 46)
-set fmri(tempfilt_yn46) 1
+set fmri(tempfilt_yn46) 0
 
 # Add temporal derivative (EV 46)
 set fmri(deriv_yn46) 0
@@ -9376,7 +9370,7 @@ set fmri(convolve47) 3
 set fmri(convolve_phase47) 0
 
 # Apply temporal filtering (EV 47)
-set fmri(tempfilt_yn47) 1
+set fmri(tempfilt_yn47) 0
 
 # Add temporal derivative (EV 47)
 set fmri(deriv_yn47) 0
@@ -9573,7 +9567,7 @@ set fmri(convolve48) 3
 set fmri(convolve_phase48) 0
 
 # Apply temporal filtering (EV 48)
-set fmri(tempfilt_yn48) 1
+set fmri(tempfilt_yn48) 0
 
 # Add temporal derivative (EV 48)
 set fmri(deriv_yn48) 0
@@ -9770,7 +9764,7 @@ set fmri(convolve49) 3
 set fmri(convolve_phase49) 0
 
 # Apply temporal filtering (EV 49)
-set fmri(tempfilt_yn49) 1
+set fmri(tempfilt_yn49) 0
 
 # Add temporal derivative (EV 49)
 set fmri(deriv_yn49) 0
@@ -9967,7 +9961,7 @@ set fmri(convolve50) 3
 set fmri(convolve_phase50) 0
 
 # Apply temporal filtering (EV 50)
-set fmri(tempfilt_yn50) 1
+set fmri(tempfilt_yn50) 0
 
 # Add temporal derivative (EV 50)
 set fmri(deriv_yn50) 0
@@ -10164,7 +10158,7 @@ set fmri(convolve51) 3
 set fmri(convolve_phase51) 0
 
 # Apply temporal filtering (EV 51)
-set fmri(tempfilt_yn51) 1
+set fmri(tempfilt_yn51) 0
 
 # Add temporal derivative (EV 51)
 set fmri(deriv_yn51) 0
@@ -10361,7 +10355,7 @@ set fmri(convolve52) 3
 set fmri(convolve_phase52) 0
 
 # Apply temporal filtering (EV 52)
-set fmri(tempfilt_yn52) 1
+set fmri(tempfilt_yn52) 0
 
 # Add temporal derivative (EV 52)
 set fmri(deriv_yn52) 0
@@ -10558,7 +10552,7 @@ set fmri(convolve53) 3
 set fmri(convolve_phase53) 0
 
 # Apply temporal filtering (EV 53)
-set fmri(tempfilt_yn53) 1
+set fmri(tempfilt_yn53) 0
 
 # Add temporal derivative (EV 53)
 set fmri(deriv_yn53) 0
