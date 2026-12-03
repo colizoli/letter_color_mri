@@ -73,10 +73,18 @@ class housekeeping_class(object):
             # derivatives/first_level/task-rsa/sub-xxx/sub-xxx_ses-mri0x_task-rsa_run-concat_space-MNI152NLin6Asym_res-2_desc-preproc_bold.nii.gz
             # rm file_path 
             ###################
+            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_run-concat_space-T1w_desc-preproc_bold_brain.nii.gz'.format(self.subject, session))
+            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_ses-concat_task-rsa_run-concat_space-T1w_desc-brain_mask.nii.gz'.format(self.subject))
+            
             # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_run-concat_space-MNI152NLin6Asym_res-2_desc-preproc_bold.nii.gz'.format(self.subject, session))
+            
+            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_letters.fsf'.format(self.subject, session))
+            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_2x2.fsf'.format(self.subject, session))
             
             ## filtered_func_data is more than 1 GB each and unused
             # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_letters.feat'.format(self.subject, session), 'filtered_func_data.nii.gz')
+            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_2x2.feat'.format(self.subject, session), 'filtered_func_data.nii.gz')
+            
             # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_space-MNI152NLin6Asym_res-2_letters.feat'.format(self.subject, session), 'filtered_func_data.nii.gz')
             
             ## copes and pe1 are identical in this design matrix
@@ -200,10 +208,14 @@ class housekeeping_class(object):
         """
 
         folders =[
-            '{}_ses-mri01_task-rsa_2x2.feat'.format(self.subject),
-            '{}_ses-mri02_task-rsa_2x2.feat'.format(self.subject),
-            '{}_ses-mri01_task-rsa_letters.feat'.format(self.subject),
-            '{}_ses-mri02_task-rsa_letters.feat'.format(self.subject),
+            # '{}_ses-mri01_task-rsa_2x2.feat'.format(self.subject),
+            # '{}_ses-mri02_task-rsa_2x2.feat'.format(self.subject),
+            # '{}_ses-mri01_task-rsa_2x2+.feat'.format(self.subject),
+            # '{}_ses-mri02_task-rsa_2x2+.feat'.format(self.subject),
+            # '{}_ses-mri01_task-rsa_letters.feat'.format(self.subject),
+            # '{}_ses-mri02_task-rsa_letters.feat'.format(self.subject),
+            # '{}_ses-mri01_task-rsa_space-MNI152NLin6Asym_res-2_letters.feat'.format(self.subject),
+            # '{}_ses-mri02_task-rsa_space-MNI152NLin6Asym_res-2_letters.feat'.format(self.subject),
             ]
         
         for f in folders:
@@ -264,10 +276,10 @@ class housekeeping_class(object):
                     # '{}_{}_space-MNI152NLin6Asym_res-2_desc-preproc_bold.gfeat'.format(self.subject, task),
                     # '{}_{}_space-MNI152NLin6Asym_res-2_desc-preproc_bold+.gfeat'.format(self.subject, task),
                     # first level
-                    '{}_ses-mri02_{}_space-T1w_desc-preproc_bold.feat'.format(self.subject, task),
-                    '{}_ses-mri01_{}_space-T1w_desc-preproc_bold.feat'.format(self.subject, task),
-                    '{}_ses-mri01_{}_space-MNI152NLin6Asym_res-2_desc-preproc_bold.feat'.format(self.subject, task),
-                    '{}_ses-mri02_{}_space-MNI152NLin6Asym_res-2_desc-preproc_bold.feat'.format(self.subject, task)
+                    # '{}_ses-mri02_{}_space-T1w_desc-preproc_bold.feat'.format(self.subject, task),
+                    # '{}_ses-mri01_{}_space-T1w_desc-preproc_bold.feat'.format(self.subject, task),
+                    # '{}_ses-mri01_{}_space-MNI152NLin6Asym_res-2_desc-preproc_bold.feat'.format(self.subject, task),
+                    # '{}_ses-mri02_{}_space-MNI152NLin6Asym_res-2_desc-preproc_bold.feat'.format(self.subject, task)
                 ]
             
                 for f in folders:

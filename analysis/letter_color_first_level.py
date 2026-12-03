@@ -23,6 +23,8 @@ import json
 from datetime import datetime
 import nibabel as nib
 import ants
+from nilearn.image import resample_to_img
+        
 from IPython import embed as shell # for Oly's debugging only
 
 class first_level_class(object):
@@ -98,7 +100,7 @@ class first_level_class(object):
         """
         
         
-        for preprocessed_tag in ['space-MNI152NLin6Asym_res-2_desc-brain_mask', 'space-T1w_desc-brain_mask']:
+        for preprocessed_tag in ['space-MNI152NLin6Asym_res-2_desc-brain_mask', ]: # 'space-T1w_desc-brain_mask'
         
             brain_masks = []
         
@@ -135,7 +137,7 @@ class first_level_class(object):
             TO DO: Equalize number of runs per session per participant (in case of missing runs).
         """
                 
-        for preprocessed_tag in ['space-MNI152NLin6Asym_res-2_desc-preproc_bold', 'space-T1w_desc-preproc_bold']:
+        for preprocessed_tag in ['space-MNI152NLin6Asym_res-2_desc-brain_mask', ]: # 'space-T1w_desc-brain_mask'
         
             for session in ['ses-mri01','ses-mri02']:
             
@@ -191,9 +193,9 @@ class first_level_class(object):
         """
         
         # make sure same order as preprocessed_tag
-        brain_mask_tags = ['space-MNI152NLin6Asym_res-2_desc-brain_mask', 'space-T1w_desc-brain_mask']
+        brain_mask_tags = ['space-MNI152NLin6Asym_res-2_desc-brain_mask'] #  'space-T1w_desc-brain_mask'
 
-        for tag, preprocessed_tag in enumerate(['space-MNI152NLin6Asym_res-2_desc-preproc_bold', 'space-T1w_desc-preproc_bold']):
+        for tag, preprocessed_tag in enumerate(['space-MNI152NLin6Asym_res-2_desc-preproc_bold' ]): # 'space-T1w_desc-preproc_bold'
         
             for session in ['ses-mri01','ses-mri02']:
                 
@@ -319,68 +321,74 @@ class first_level_class(object):
         
         Notes:
             Includes the following nuisance regressors:
-            1. first 5 principle components of the compcor output of fmriprep (white matter and csf).
-            2. 6 motion parameters from fmriprep.
-            3. cosine regressors for low-frequency drift.
-            4. the 4 run regressors (for concantenations).
+            1. first 5 principal components of the anatomical CompCor output of fmriprep
+               (white matter and CSF), as separate columns per run (zeros outside that run).
+            2. 6 motion parameters from fmriprep, shared across runs.
+            3. all cosine regressors from fmriprep for low-frequency drift (128 s high-pass),
+               as separate columns per run (zeros outside that run).
+            4. one intercept regressor per run (for concatenation).
+            
+            Column order in the output file: CompCor (run by run), motion, cosines (run by run),
+            run intercepts. A file listing the column names is saved alongside.
                     
             confounds file name: derivatives/fmriprep/sub-xxx/ses-mri-xx/func/sub-xxx_ses-mrixx_task-cmrr2isomb4TR1500RSA_dir-AP_run-x_desc-confounds_timeseries.tsv
-            anatomical compcor column names in confounds file: a_comp_cor_00, a_comp_cor_01, a_comp_cor_02, a_comp_cor_03, a_comp_cor_04
-            motion column names in confounds file: trans_x, trans_y, trans_z, rot_x, rot_y, rot_z
         """
+        compcor_names = ['a_comp_cor_{:02d}'.format(i) for i in range(5)]
+        motion_names = ['trans_x', 'trans_y', 'trans_z', 'rot_x', 'rot_y', 'rot_z']
         
-        for session in ['ses-mri01','ses-mri02']:
-            
-            save_regressors = pd.DataFrame() # output file
+        for session in ['ses-mri01', 'ses-mri02']:
             
             # open tr count from rsa_combine_epi()
             df_trs = pd.read_csv(os.path.join(self.first_level_dir, 'task-{}'.format(task), self.subject, '{}_{}_task-{}_TRs.tsv'.format(self.subject, session, task)), sep='\t')
             df_trs = df_trs.loc[:, ~df_trs.columns.str.contains('^Unnamed')]
-                        
-            rsa_runs = df_trs.columns.values # use these runs
-            nruns = len(df_trs.columns.values) # number of trs per run
+            rsa_runs = df_trs.columns.values  # use these runs
+            
+            run_dfs = []
+            compcor_cols, cosine_cols, run_cols = [], [], []
             
             for r in rsa_runs:
-                this_run_regressors = pd.DataFrame()
                 # output of fmriprep per subject, per session, per run
                 confounds = pd.read_csv(os.path.join(self.fmriprep_dir, self.subject, session, 'func', '{}_{}_task-cmrr2isomb4TR1500RSA_dir-AP_{}_desc-confounds_timeseries.tsv'.format(self.subject, session, r)), sep='\t', float_precision='high')
-                # compcor
-                this_run_regressors['a_comp_cor_00'] = np.array(confounds['a_comp_cor_00'])
-                this_run_regressors['a_comp_cor_01'] = np.array(confounds['a_comp_cor_01'])
-                this_run_regressors['a_comp_cor_02'] = np.array(confounds['a_comp_cor_02'])
-                this_run_regressors['a_comp_cor_03'] = np.array(confounds['a_comp_cor_03'])
-                this_run_regressors['a_comp_cor_04'] = np.array(confounds['a_comp_cor_04'])
-                # motion
-                this_run_regressors['trans_x'] = np.array(confounds['trans_x'])
-                this_run_regressors['trans_y'] = np.array(confounds['trans_y'])
-                this_run_regressors['trans_z'] = np.array(confounds['trans_z'])
-                this_run_regressors['rot_x'] = np.array(confounds['rot_x'])
-                this_run_regressors['rot_y'] = np.array(confounds['rot_y'])
-                this_run_regressors['rot_z'] = np.array(confounds['rot_z'])
-                # cosine (low-frequency drift)
-                this_run_regressors['cosine00'] = np.array(confounds['cosine00'])
-                this_run_regressors['cosine01'] = np.array(confounds['cosine01'])
-                this_run_regressors['cosine02'] = np.array(confounds['cosine02'])
-                this_run_regressors['cosine03'] = np.array(confounds['cosine03'])
-                this_run_regressors['cosine04'] = np.array(confounds['cosine04'])
-                this_run_regressors['cosine05'] = np.array(confounds['cosine05'])
-                this_run_regressors['cosine06'] = np.array(confounds['cosine06'])
-                this_run_regressors['cosine07'] = np.array(confounds['cosine07'])
-                this_run_regressors['cosine08'] = np.array(confounds['cosine08'])
-                this_run_regressors['cosine09'] = np.array(confounds['cosine09'])
-                # runs
-                this_run_regressors[r] = np.repeat(1, confounds.shape[0])
+                this_run_regressors = pd.DataFrame(index=range(confounds.shape[0]))
                 
-                save_regressors = pd.concat([save_regressors, this_run_regressors], axis=0)
+                # compcor: separate columns per run
+                for c in compcor_names:
+                    col = '{}_{}'.format(r, c)
+                    this_run_regressors[col] = confounds[c].values
+                    compcor_cols.append(col)
+                
+                # motion: shared columns across runs
+                for c in motion_names:
+                    this_run_regressors[c] = confounds[c].values
+                
+                # cosines: all cosines fmriprep made for this run, separate columns per run
+                for c in [c for c in confounds.columns if c.startswith('cosine')]:
+                    col = '{}_{}'.format(r, c)
+                    this_run_regressors[col] = confounds[c].values
+                    cosine_cols.append(col)
+                
+                # run intercept
+                this_run_regressors[r] = 1
+                run_cols.append(r)
+                
+                run_dfs.append(this_run_regressors)
             
-            save_regressors = save_regressors.fillna(0)   
-            # save without headers and without index, tab separated
-            save_regressors.to_csv(
-                os.path.join(self.first_level_dir, 'task-{}'.format(task), self.subject, '{}_{}_task-{}_run-concat_nuisance_regressors.txt'.format(self.subject, session, task)),
-                sep='\t', float_format='%.16f', header=None, index_label=False, index=False)
+            # stack runs; columns belonging to other runs become NaN -> 0
+            save_regressors = pd.concat(run_dfs, axis=0, ignore_index=True, sort=False).fillna(0)
+            save_regressors = save_regressors[compcor_cols + motion_names + cosine_cols + run_cols]
+            
+            out_base = os.path.join(self.first_level_dir, 'task-{}'.format(task), self.subject, '{}_{}_task-{}_run-concat_nuisance_regressors'.format(self.subject, session, task))
+            # save without headers and without index, tab separated (FEAT format)
+            save_regressors.to_csv(out_base + '.txt', sep='\t', float_format='%.16f', header=None, index=False)
+            # save column names for bookkeeping
+            pd.Series(save_regressors.columns).to_csv(out_base + '_columns.txt', header=False, index=False)
+            
+            print('{} {}: {} volumes, {} nuisance columns ({} compcor, {} motion, {} cosine, {} run)'.format(
+                self.subject, session, save_regressors.shape[0], save_regressors.shape[1],
+                len(compcor_cols), len(motion_names), len(cosine_cols), len(run_cols)))
             
         print('success: rsa_nuisance_regressors {}'.format(self.subject))
-    
+
 
     def rsa_timing_files_oddballs(self, task='rsa'):
         """Create GLM timing files for RSA - oddball trials.
@@ -733,6 +741,47 @@ class first_level_class(object):
             print('success: rsa_2x2_fsf {}'.format(fsf_filename))
     
     
+    def rsa_fsl_reg_workaround(self, task='rsa'):
+        """Create a "fake" reg folder with identity matrix as example_func2standard.mat and standard image as the mean_func - RSA task
+        
+        Notes:
+            Without the reg folder, the 2nd level analysis in FSL will not run.
+            For more information: https://mumfordbrainstats.tumblr.com/post/166054797696/feat-registration-workaround
+        """
+        
+        for session in ['ses-mri01','ses-mri02']:
+        
+            for preprocessed_tag in ['space-MNI152NLin6Asym_res-2_desc-preproc_bold']: # 'space-T1w_desc-preproc_bold'
+                                
+                feat_dir = os.path.join(self.first_level_dir, 'task-{}'.format(task), self.subject, '{}_{}_task-{}_2x2.feat'.format(self.subject, session, task)) #
+
+                # create the reg directory in feat folder
+                reg_dir = os.path.join(feat_dir, 'reg')
+                if not os.path.isdir(reg_dir):
+                    try:
+                        os.mkdir(reg_dir)
+                    except: # skip subject missing a session
+                        break
+            
+                identity_mat_source = os.path.join(self.analysis_dir, 'templates', 'ident.mat') # identity matrix copied from FSL directory
+                identity_mat_dest = os.path.join(reg_dir, 'example_func2standard.mat')
+            
+                mean_func_source = os.path.join(feat_dir, 'mean_func.nii.gz') # source mean_func
+                mean_func_dest = os.path.join(reg_dir, 'standard.nii.gz')    # destination mean_func
+
+                # copy the identity matrix, send command to terminal
+                cmd = 'cp {} {} '.format(identity_mat_source, identity_mat_dest)
+                print(cmd)
+                results = subprocess.call(cmd, shell=True, bufsize=0)
+            
+                # copy the mean_func, send command to terminal
+                cmd = 'cp {} {} '.format(mean_func_source, mean_func_dest)
+                print(cmd)
+                results = subprocess.call(cmd, shell=True, bufsize=0)
+               
+        print('success: rs_fsl_reg_workaround')
+        
+    
     def rsa_dcm_split_nifti(self, task='rsa', rm_original=False):
         """Split the concatenated four runs of the RSA task into single images for SPM (DCM analysis) and unzip compressed niftis then delete original EPI (memory).
         
@@ -743,7 +792,7 @@ class first_level_class(object):
             See rsa_combine_epi()
         """
         
-        preprocessed_tag = 'space-T1w_desc-preproc_bold'
+        preprocessed_tag = 'space-MNI152NLin6Asym_res-2_desc-preproc_bold'
         
         for session in ['ses-mri01','ses-mri02']:            
         
@@ -1034,9 +1083,7 @@ class first_level_class(object):
             
             for session in ['ses-mri01','ses-mri02']:
             
-                for preprocessed_tag in ['space-MNI152NLin6Asym_res-2_desc-preproc_bold', 'space-T1w_desc-preproc_bold']:
-                # for preprocessed_tag in ['space-T1w_desc-preproc_bold']:
-                # for preprocessed_tag in ['space-MNI152NLin6Asym_res-2_desc-preproc_bold']:
+                for preprocessed_tag in ['space-MNI152NLin6Asym_res-2_desc-preproc_bold' ]: #'space-T1w_desc-preproc_bold'
                 
                     template_filename = os.path.join(self.analysis_dir, 'templates', 'task-{}_first_level_template.fsf'.format(task))
     
@@ -1118,10 +1165,8 @@ class first_level_class(object):
             
             for session in ['ses-mri01','ses-mri02']:
             
-                for preprocessed_tag in ['space-MNI152NLin6Asym_res-2_desc-preproc_bold', 'space-T1w_desc-preproc_bold']:
-                # for preprocessed_tag in ['space-T1w_desc-preproc_bold']:
-                # for preprocessed_tag in ['space-MNI152NLin6Asym_res-2_desc-preproc_bold']:
-                                    
+                for preprocessed_tag in ['space-MNI152NLin6Asym_res-2_desc-preproc_bold', ]: # 'space-T1w_desc-preproc_bold'
+
                     feat_dir = os.path.join(self.first_level_dir, 'task-{}'.format(task), self.subject, '{}_{}_task-{}_{}.feat'.format(self.subject, session, task, preprocessed_tag)) #
 
                     # create the reg directory in feat folder
@@ -1161,9 +1206,7 @@ class first_level_class(object):
         
         for t,task in enumerate(localizers):
             
-            for preprocessed_tag in ['space-MNI152NLin6Asym_res-2_desc-preproc_bold', 'space-T1w_desc-preproc_bold']:
-            # for preprocessed_tag in ['space-T1w_desc-preproc_bold']:
-            # for preprocessed_tag in ['space-MNI152NLin6Asym_res-2_desc-preproc_bold']:
+            for preprocessed_tag in ['space-MNI152NLin6Asym_res-2_desc-preproc_bold', ]: # 'space-T1w_desc-preproc_bold'
             
                 template_filename = os.path.join(self.analysis_dir, 'templates', 'task-{}_second_level_template.fsf'.format(task))
 
@@ -1208,7 +1251,65 @@ class first_level_class(object):
                 self.first_level_job.close()
                 print('success: loc_second_level_fsf {}'.format(FSF_filename))          
         
+    
+    def transform_atlas_masks_to_mni_bold(self, masks=None, threshold=0):
+        """Put anatomical (Harvard-Oxford / FSL) masks on the same grid as the fMRIPrep MNI BOLD data.
 
+        Args:
+            masks (list): mask names in mask_dir/anatomical (without .nii.gz).
+            threshold (float): voxels > threshold become 1. Use 0 for binary masks;
+                for probabilistic maps (0-100) use e.g. 25.
+
+        Notes:
+            FSL's MNI152 template IS MNI152NLin6Asym, so no warp is needed. FSL files are stored
+            in radiological order (LAS), fMRIPrep's in neurological order (RAS). Resampling in world
+            coordinates (nearest neighbor) fixes the storage order and grid without moving the mask.
+            The fMRIPrep MNI boldref is used as reference; its grid is identical for all participants,
+            so this only needs to run once.
+            Output: mask_dir/anatomical/{mask}_MNI152NlLin6Asym.nii.gz
+        """
+
+        if masks is None:
+            masks = ['OFG', 'OFG_R', 'OFG_L', 'IPLD', 'IPLD_R', 'VOT_L', 'VOT']
+
+        ref_file = os.path.join(self.first_level_dir, 'task-rsa', self.subject, 
+            '{}_ses-concat_task-rsa_run-concat_space-MNI152NLin6Asym_res-2_desc-brain_mask.nii.gz'.format(self.subject))
+        ref = nib.load(ref_file)
+
+        def world_centroid(img, data):
+            ijk = np.argwhere(data > 0)
+            return nib.affines.apply_affine(img.affine, ijk).mean(axis=0)
+
+        for mask in masks:
+            in_file = os.path.join(self.mask_dir, 'anatomical', '{}.nii.gz'.format(mask))
+            out_file = os.path.join(self.mask_dir, 'anatomical', '{}_MNI152NLin6Asym.nii.gz'.format(mask))
+
+            img = nib.load(in_file)
+            in_data = np.asanyarray(img.dataobj)
+            if len(np.unique(in_data)) > 2:
+                print('  note: {} has {} unique values (probabilistic/label map?); thresholding at > {}'.format(
+                    mask, len(np.unique(in_data)), threshold))
+            in_bin = (in_data > threshold).astype(np.uint8)
+
+            # resample in world coordinates onto the fMRIPrep grid
+            res = resample_to_img(nib.Nifti1Image(in_bin, img.affine), ref, interpolation='nearest')
+            out_data = (np.asanyarray(res.dataobj) > 0).astype(np.uint8)
+
+            # save with the reference's affine and sform/qform codes (MNI)
+            out = nib.Nifti1Image(out_data, ref.affine)
+            out.set_sform(ref.affine, code=int(ref.header['sform_code']))
+            out.set_qform(ref.affine, code=int(ref.header['qform_code']))
+            nib.save(out, out_file)
+
+            # sanity check: same number of voxels and same location in MNI mm
+            c_in, c_out = world_centroid(img, in_bin), world_centroid(out, out_data)
+            print('{}: {} -> {} voxels, centroid in ({:.1f}, {:.1f}, {:.1f}) -> out ({:.1f}, {:.1f}, {:.1f}) mm'.format(
+                mask, int(in_bin.sum()), int(out_data.sum()), *c_in, *c_out))
+            print('Saved: {}'.format(out_file))
+
+        print('success: transform_atlas_masks_to_mni_bold')
+        
+        
     def define_group_level_rois(self,):
         """Define the group-level ROIs based on the functional localizer higher-level analysis.
 
@@ -1302,23 +1403,215 @@ class first_level_class(object):
         print('success: define_group_level_rois')       
         
 
+    def make_topN_rois(self, N=200):
+        """Define participant-specific ROIs: the N voxels with the highest positive z
+        from the localizer (fixed effects across sessions), within an anatomical mask.
+
+        Notes:
+            letters: Letter > Symbol (cope1) within VOT_L
+            colors:  Color > Black (cope1) within OFG, OFG_R, OFG_L
+            Search space = anatomical mask AND the BOLD brain mask of both sessions.
+            Output: first_level/task-rsa/sub-xxx/sub-xxx_masks/sub-xxx_{task}_{mask}_top{N}_space-MNI152NLin6Asym_res-2.nii.gz
+        """
+        space = 'space-MNI152NLin6Asym_res-2'
+        mask_out_dir = os.path.join(self.first_level_dir, 'task-rsa', self.subject, '{}_masks'.format(self.subject))
+        os.makedirs(mask_out_dir, exist_ok=True)
+
+        # brain mask: voxels with data in both sessions
+        bm = nib.load(os.path.join(self.first_level_dir, 'task-rsa', self.subject,
+            '{}_ses-concat_task-rsa_run-concat_{}_desc-brain_mask.nii.gz'.format(self.subject, space)))
+        brain = bm.get_fdata() > 0
+        affine = bm.affine  # RAS: +i = right (+x), +j = anterior (+y), +k = superior (+z)
+
+        localizers = {
+            'letters': ['VOT_L'],
+            'colors': ['OFG', 'OFG_R', 'OFG_L'],
+        }
+
+        for task, masks in localizers.items():
+            task_dir = os.path.join(self.first_level_dir, 'task-{}'.format(task), self.subject)
+            gfeat = os.path.join(task_dir, '{}_task-{}_{}_desc-preproc_bold.gfeat'.format(self.subject, task, space))
+            if os.path.exists(gfeat):
+                # fixed effects across both sessions
+                zstat_file = os.path.join(gfeat, 'cope1.feat', 'stats', 'zstat1.nii.gz')
+            else:
+                # only one session available: use the session-level FEAT (sub-228)
+                feat = glob.glob(os.path.join(task_dir, '{}_ses-mri0*_task-{}_{}_desc-preproc_bold.feat'.format(self.subject, task, space)))[0]
+                zstat_file = os.path.join(feat, 'stats', 'zstat1.nii.gz')
+            print('{} {} localizer: {}'.format(self.subject, task, zstat_file))
+            zstat = nib.load(zstat_file)
+            z = zstat.get_fdata()
+
+            for mask in masks:
+                anat = nib.load(os.path.join(self.mask_dir, 'anatomical', '{}_MNI152NLin6Asym.nii.gz'.format(mask))).get_fdata()
+
+                # positive z within anatomical mask and brain
+                z_search = np.where((anat > 0) & (brain > 0) & (z > 0), z, -np.inf)
+                n_sel = min(N, int(np.isfinite(z_search).sum()))
+                top_idx = np.argsort(z_search, axis=None)[::-1][:n_sel]
+
+                roi = np.zeros(z.shape, dtype=np.uint8)
+                roi.flat[top_idx] = 1
+
+                out_file = os.path.join(mask_out_dir, '{}_{}_{}_top{}_{}.nii.gz'.format(self.subject, task, mask, N, space))
+                nib.save(nib.Nifti1Image(roi, zstat.affine, zstat.header), out_file)
+                print('{} {}: {} voxels, min z = {:.2f}'.format(task, mask, n_sel, z.flat[top_idx].min()))
+
+        print('success: make_topN_rois {}'.format(self.subject))
+
+
+    def count_roi_voxels(self, N=200):
+        """Count the voxels in each ROI and the overlap between letter and color ROIs.
+
+        Notes:
+            Saved in derivatives/first_level/all_subjects_voxel_counts.csv.
+            Re-running replaces this participant's row.
+        """
+        space = 'space-MNI152NLin6Asym_res-2'
+        mask_out_dir = os.path.join(self.first_level_dir, 'task-rsa', self.subject, '{}_masks'.format(self.subject))
+        rois = {
+            'letters_VOT_L': '{}_letters_VOT_L_top{}_{}.nii.gz',
+            'colors_OFG':    '{}_colors_OFG_top{}_{}.nii.gz',
+            'colors_OFG_R':  '{}_colors_OFG_R_top{}_{}.nii.gz',
+            'colors_OFG_L':  '{}_colors_OFG_L_top{}_{}.nii.gz',
+        }
+        data = {name: nib.load(os.path.join(mask_out_dir, f.format(self.subject, N, space))).get_fdata() > 0
+                for name, f in rois.items()}
+        data['parietal_IPLD_R'] = nib.load(os.path.join(self.mask_dir, 'anatomical', 'IPLD_R_MNI152NLin6Asym.nii.gz')).get_fdata() > 0
+
+        row = {'subject': self.subject}
+        row.update({'voxels_{}'.format(name): int(d.sum()) for name, d in data.items()})
+        for colors in ['colors_OFG', 'colors_OFG_R', 'colors_OFG_L']:
+            row['overlap_letters_VOT_L_{}'.format(colors)] = int((data['letters_VOT_L'] & data[colors]).sum())
+
+        path_df_counts = os.path.join(self.first_level_dir, 'all_subjects_voxel_counts.csv')
+        if os.path.exists(path_df_counts):
+            df_counts = pd.read_csv(path_df_counts)
+            df_counts = df_counts[df_counts['subject'] != self.subject]
+        else:
+            df_counts = pd.DataFrame()
+        df_counts = pd.concat([df_counts, pd.DataFrame([row])], ignore_index=True)
+        df_counts.to_csv(path_df_counts, index=False)
+
+        print('success: count_roi_voxels {}'.format(self.subject))
+            
+            
+    def get_localizer_zstat(self, task):
+        """Path to the localizer z-map: fixed effects (.gfeat) if available, else the single session (.feat)."""
+        space = 'space-MNI152NLin6Asym_res-2'
+        task_dir = os.path.join(self.first_level_dir, 'task-{}'.format(task), self.subject)
+        gfeat = os.path.join(task_dir, '{}_task-{}_{}_desc-preproc_bold.gfeat'.format(self.subject, task, space))
+        if os.path.exists(gfeat):
+            return os.path.join(gfeat, 'cope1.feat', 'stats', 'zstat1.nii.gz')
+        feat = glob.glob(os.path.join(task_dir, '{}_ses-mri0*_task-{}_{}_desc-preproc_bold.feat'.format(self.subject, task, space)))[0]
+        return os.path.join(feat, 'stats', 'zstat1.nii.gz')
+
+
+    def roi_zstat_summary(self, N=200):
+        """Summarize the localizer z-values in each top-N ROI, plus ROI location and mask-edge contacts.
+
+        Notes:
+            One row per participant x ROI in derivatives/first_level/all_subjects_roi_zstats.csv.
+            n_positive_in_search: voxels with z > 0 in anatomical mask AND brain mask (max possible ROI size).
+            centroid_*: ROI centre in MNI mm; anat_centroid_*: centre of the anatomical mask.
+            edge_*: number of ROI voxels whose neighbour in that direction is outside the anatomical
+                    mask but inside the brain (i.e., where the mask cuts through cortex).
+                    medial/lateral are defined per hemisphere (towards / away from x = 0).
+            Re-running replaces this participant's rows.
+        """
+        space = 'space-MNI152NLin6Asym_res-2'
+        mask_out_dir = os.path.join(self.first_level_dir, 'task-rsa', self.subject, '{}_masks'.format(self.subject))
+        localizers = {'letters': ['VOT_L'], 'colors': ['OFG', 'OFG_R', 'OFG_L']}
+
+        bm = nib.load(os.path.join(self.first_level_dir, 'task-rsa', self.subject,
+            '{}_ses-concat_task-rsa_run-concat_{}_desc-brain_mask.nii.gz'.format(self.subject, space)))
+        brain = bm.get_fdata() > 0
+        affine = bm.affine  # RAS: +i = right (+x), +j = anterior (+y), +k = superior (+z)
+
+        def neighbour(arr, axis, step):
+            """Value of the neighbouring voxel in direction (axis, step) for every voxel."""
+            out = np.zeros_like(arr)
+            src = [slice(None)] * 3
+            dst = [slice(None)] * 3
+            if step > 0:
+                src[axis], dst[axis] = slice(1, None), slice(None, -1)
+            else:
+                src[axis], dst[axis] = slice(None, -1), slice(1, None)
+            out[tuple(dst)] = arr[tuple(src)]
+            return out
+
+        rows = []
+        for task, masks in localizers.items():
+            zstat_file = self.get_localizer_zstat(task)
+            z = nib.load(zstat_file).get_fdata()
+            for mask in masks:
+                roi = nib.load(os.path.join(mask_out_dir, '{}_{}_{}_top{}_{}.nii.gz'.format(self.subject, task, mask, N, space))).get_fdata() > 0
+                anat = nib.load(os.path.join(self.mask_dir, 'anatomical', '{}_MNI152NLin6Asym.nii.gz'.format(mask))).get_fdata() > 0
+                zr = z[roi]
+
+                # location
+                roi_xyz = nib.affines.apply_affine(affine, np.argwhere(roi))
+                anat_xyz = nib.affines.apply_affine(affine, np.argwhere(anat & brain))
+                c, ca = roi_xyz.mean(axis=0), anat_xyz.mean(axis=0)
+
+                # edge contacts: neighbour outside anatomical mask but inside brain
+                cut = brain & ~anat
+                edges = {}
+                for name, axis, step in [('right', 0, 1), ('left', 0, -1), ('anterior', 1, 1),
+                                         ('posterior', 1, -1), ('superior', 2, 1), ('inferior', 2, -1)]:
+                    edges[name] = roi & neighbour(cut, axis, step)
+                # medial/lateral per hemisphere: left hemisphere (x < 0) -> medial = right
+                x = nib.affines.apply_affine(affine, np.indices(roi.shape).reshape(3, -1).T)[:, 0].reshape(roi.shape)
+                medial = (edges['right'] & (x < 0)) | (edges['left'] & (x > 0))
+                lateral = (edges['left'] & (x < 0)) | (edges['right'] & (x > 0))
+
+                rows.append({
+                    'subject': self.subject, 'task': task, 'roi': mask,
+                    'zstat_source': 'gfeat' if '.gfeat' in zstat_file else 'single_session',
+                    'n_voxels': int(roi.sum()),
+                    'n_positive_in_search': int((anat & brain & (z > 0)).sum()),
+                    'z_min': zr.min(), 'z_max': zr.max(), 'z_mean': zr.mean(),
+                    'z_median': np.median(zr), 'z_sd': zr.std(),
+                    'n_z_above_2.3': int((zr > 2.3).sum()), 'n_z_above_3.1': int((zr > 3.1).sum()),
+                    'centroid_x': c[0], 'centroid_y': c[1], 'centroid_z': c[2],
+                    'anat_centroid_x': ca[0], 'anat_centroid_y': ca[1], 'anat_centroid_z': ca[2],
+                    'shift_anterior_mm': c[1] - ca[1],
+                    'shift_medial_mm': np.abs(ca[0]) - np.abs(c[0]),
+                    'edge_medial': int(medial.sum()), 'edge_lateral': int(lateral.sum()),
+                    'edge_anterior': int(edges['anterior'].sum()), 'edge_posterior': int(edges['posterior'].sum()),
+                    'edge_superior': int(edges['superior'].sum()), 'edge_inferior': int(edges['inferior'].sum()),
+                })
+
+        path_df = os.path.join(self.first_level_dir, 'all_subjects_roi_zstats.csv')
+        if os.path.exists(path_df):
+            df = pd.read_csv(path_df)
+            df = df[df['subject'] != self.subject]
+        else:
+            df = pd.DataFrame()
+        df = pd.concat([df, pd.DataFrame(rows)], ignore_index=True)
+        df.to_csv(path_df, index=False)
+        print('success: roi_zstat_summary {}'.format(self.subject))
+        
+        
+    ###########################
+    ######## NOT USING ########
     def transform_anatomical_masks(self,):
         """Apply the transformation from MNI space to T1w-BOLD-2mm space via the T1-weighted anatomical image on the anatomical masks (MNI atlas). 
 
         Notes:
             The output is saved in the first level directory sub-xxx_masks.
-    
+
             Two-step transformation:
-        
+    
             Step 1: MNI152NlLin6Asym-2mm to T1w space
             Step 2: T1w to BOLD-2mm space
-        
+    
             Uses _MNI152NlLin6Asym space anatomical images to be consistent with fmriprep output (run transform_mni_atlas_space.py)
         """       
-        
+    
         # for mask in ['letters_VOT_L_topN', 'colors_OFG_R_topN', 'OFG', 'OFG_R', 'OFG_L', 'IPLD_R', 'VOT_L']:
         for mask in ['IPLD_R',]:
-        
+    
             ### STEP 1: MNI to T1w ###
             anat_mask = os.path.join(self.mask_dir, 'anatomical', '{}_MNI152NlLin6Asym.nii.gz'.format(mask))
             ref_image = os.path.join(self.fmriprep_dir, self.subject, 'anat', '{}_acq-t1mpragesagp2iso10_desc-preproc_T1w.nii.gz'.format(self.subject))
@@ -1326,11 +1619,11 @@ class first_level_class(object):
             transform = os.path.join(self.fmriprep_dir, self.subject, 'anat', '{}_acq-t1mpragesagp2iso10_from-MNI152NLin6Asym_to-T1w_mode-image_xfm.h5'.format(self.subject))
 
             print(f"Step 1: Transforming {mask} from MNI to T1w space")
-        
+    
             # Load images
             moving = ants.image_read(anat_mask)
             fixed = ants.image_read(ref_image)
-        
+    
             # Apply transform
             result = ants.apply_transforms(
                 fixed=fixed,
@@ -1338,11 +1631,11 @@ class first_level_class(object):
                 transformlist=[transform],
                 interpolator='nearestNeighbor'
             )
-        
+    
             # Save result
             ants.image_write(result, out_image)
             print(f"Saved: {out_image}")
-        
+    
             ### STEP 2: T1w to BOLD space ###
             in_image = out_image
             ref_image = os.path.join(self.fmriprep_dir, self.subject, 'ses-mri01', 'func', '{}_ses-mri01_task-cmrr2isomb4TR1500RSA_dir-AP_run-1_space-T1w_boldref.nii.gz'.format(self.subject))
@@ -1350,17 +1643,17 @@ class first_level_class(object):
             transform = os.path.join(self.fmriprep_dir, self.subject, 'ses-mri01', 'func', '{}_ses-mri01_task-cmrr2isomb4TR1500RSA_dir-AP_run-1_from-boldref_to-T1w_mode-image_desc-coreg_xfm.txt'.format(self.subject))
 
             print(f"Step 2: Transforming {mask} from T1w to BOLD space")
-        
+    
             # Load images
             moving = ants.image_read(in_image)
             fixed = ants.image_read(ref_image)
-        
+    
             # Read the transform to check its type
             tx = ants.read_transform(transform)
-        
+    
             # Invert the transform
             tx_inv = tx.invert()
-        
+    
             # Apply the inverted transform
             result = ants.apply_ants_transform_to_image(
                 transform=tx_inv,
@@ -1368,58 +1661,10 @@ class first_level_class(object):
                 reference=fixed,
                 interpolation='nearestNeighbor'
             )
-        
+    
             # Save result
             ants.image_write(result, out_image)
             print(f"Saved: {out_image}")
-                
+            
         print('success: transform_anatomical_masks')
-    
-
-    def count_roi_voxels(self,):
-        """Count the voxels in each ROI and any overlapping voxels.
-        
-        Notes:
-            The output is saved in a single dataframe in derivatives/first_level.
-            If you want to start over, delete the old file!
-        """       
-                
-        for preprocessed_tag in ['space-T1w_desc-preproc_bold']:
-                            
-            path_df_counts = os.path.join(self.first_level_dir, 'all_subjects_voxel_counts.csv')
-            if not os.path.exists(path_df_counts):
-                df_counts = pd.DataFrame(columns=['subject', 'voxels_letters', 'voxels_colors',  'overlap', 'voxels_parietal' ])
-                df_counts.to_csv(path_df_counts)
-            else:
-                df_counts = pd.read_csv(path_df_counts)
-                df_counts = df_counts.loc[:, ~df_counts.columns.str.contains('^Unnamed')]
-            
-            letters_roi = os.path.join(self.first_level_dir, 'task-rsa', self.subject, '{}_masks'.format(self.subject), '{}_letters_VOT_L_topN_in_bold.nii.gz'.format(self.subject))
-            colors_roi = os.path.join(self.first_level_dir, 'task-rsa', self.subject, '{}_masks'.format(self.subject), '{}_colors_OFG_R_topN_in_bold.nii.gz'.format(self.subject))
-            parietal_roi = os.path.join(self.first_level_dir, 'task-rsa', self.subject, '{}_masks'.format(self.subject), '{}_IPLD_R_in_bold.nii.gz'.format(self.subject))
-            
-            try: 
-                # letters
-                nii_letters = nib.load(letters_roi).get_fdata() 
-                nletters = np.sum(nii_letters)
-            
-                # colors
-                nii_colors = nib.load(colors_roi).get_fdata() # only do once 
-                ncolors = np.sum(nii_colors)
-            
-                # overlap
-                noverlap = np.sum(nii_colors*nii_letters)
-                
-                # parietal
-                nii_parietal = nib.load(parietal_roi).get_fdata() # only do once 
-                nparietal = np.sum(nii_parietal)
-            
-                new_row = {'subject': self.subject, 'voxels_letters': nletters, 'voxels_colors': ncolors, 'overlap': noverlap, 'voxels_parietal': nparietal}
-                df_counts.loc[len(df_counts)] = new_row
-                df_counts.to_csv(path_df_counts)
-            except:
-                break
-            
-        print('success: count_roi_voxels {}'.format(self.subject))
-        
                            
