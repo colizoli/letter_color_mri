@@ -1,0 +1,16 @@
+03-12-2026
+This is the current list of copes in the 2×2 template:
+
+Cope	Name	What it tests
+1	trained>untrained	Main effect of training
+2	untrained>trained	Main effect of training, reverse direction
+3	trained_black>untrained_black	Training effect for black letters
+4	untrained_black>trained_black	Training effect for black letters, reverse direction
+5	trained_color>untrained_color	Training effect for colored letters
+6	untrained_color>trained_color	Training effect for colored letters, reverse direction
+7	training_effect_black>color	Training effect larger for black than for colored letters: (TB − UB) − (TC − UC)
+8	training_effect_color>black	Training effect larger for colored than for black letters: (TC − UC) − (TB − UB)
+9	color>black	Main effect of color
+10	black>color	Main effect of color, reverse direction
+
+TB = trained-black, TC = trained-color, UB = untrained-black, UC = untrained-color. In every contrast, the temporal derivatives and the oddball regressor get a weight of 0.
