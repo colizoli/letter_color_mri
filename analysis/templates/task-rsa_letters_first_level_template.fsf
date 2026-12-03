@@ -1681,7 +1681,7 @@ set fmri(shape8) 3
 # 5 : Sine basis functions
 # 6 : FIR basis functions
 # 8 : Alternate Double-Gamma
-set fmri(convolve8) 2
+set fmri(convolve8) 3
 
 # Convolve phase (EV 8)
 set fmri(convolve_phase8) 0
