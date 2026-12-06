@@ -54,21 +54,19 @@ TR = 1.5 # seconds
 # -----------------------
 # Levels (switch ON/OFF)
 # ----------------------- 
-run_housekeeping    = False    # change file names, move files, etc.
+run_housekeeping    = False     # change file names, move files, etc.
 run_first_level     = True    # concatenate runs, timing files, 1st level GLMs
 run_higher_level    = False     # group-level analyses and statistics
 
 # -----------------------
 # Participants
 # -----------------------
-participants    = pd.read_csv(os.path.join(home_dir, 'participants_full_mri.csv'), dtype=str) # open in textmate, not excel!
-# participants    = pd.read_csv(os.path.join(home_dir, 'participants_process.csv'), dtype=str) # open in textmate, not excel!
-subjects  = participants['subjects']
+participants    = pd.read_csv(os.path.join(bids_dir, 'participants_combined.csv'), dtype=str) # open in textmate, not excel!
+subjects  = participants[participants['mri_cohort'] == '1']['participant_id']
 
 # -----------------------
 # Run housekeeping class
 # -----------------------
-
 if run_housekeeping:
     for s,subject in enumerate(subjects): # go in order of mri        
         # initialize class
@@ -83,9 +81,9 @@ if run_housekeeping:
         # housekeeping.delete_loc_files()      # delete task-letters and/or task-colors files
         # housekeeping.delete_loc_directory()  # delete directory (gfeat or feat)
         # housekeeping.delete_rois()           # delete old rois out of subj_masks directories
-        # housekeeping.delete_higher_niftis()     # delete old rois out of subj_masks directories
-        
-                
+        # housekeeping.delete_higher_niftis()  # delete old rois out of subj_masks directories
+        # housekeeping.delete_dcm_directory()    # delete DCM input files
+
         # shell()
           
 # -----------------------
@@ -113,7 +111,7 @@ if run_first_level:
         # first_level.rsa_timing_files_2x2()                # simple 2x2 design: trained/untrained vs. color/black
         # first_level.rsa_letters_fsf()                     # generates the first level FSF for the RSA design
         ### RUN FIRST LEVEL FEATS (AS JOBS) ###
-        # first_level.rsa_2x2_fsf()                         # generates the first level FSF for the 2x2 design
+        first_level.rsa_2x2_fsf()                         # generates the first level FSF for the 2x2 design
         ### RUN FIRST LEVEL FEATS (AS JOBS ~14 hours per subject) ###
         # first_level.rsa_fsl_reg_workaround()              # create a "fake" reg folder with identity matrix and standard image = mean_func
         # first_level.rsa_dcm_split_nifti()                 # for spm, split the four-run concatenated nifti into single volume images and unzip
@@ -135,7 +133,7 @@ if run_first_level:
         # first_level.transform_atlas_masks_to_mni_bold()   # reorients the Harvard Oxford masks to match the BOLD data in RAS
         # first_level.make_topN_rois()                       # grab the top N voxels within each anatomical mask per localizer
         # first_level.count_roi_voxels()                    # counts voxels for each ROI and overlap, outputs in single dataframe in derivatives/first_level
-        first_level.roi_zstat_summary()
+        # first_level.roi_zstat_summary()
         # shell() # stop here or repeats ALL subjects!
         
 # -----------------------

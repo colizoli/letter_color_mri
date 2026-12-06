@@ -37,7 +37,7 @@ class housekeeping_class(object):
     
     
     def __init__(self, subject, bids_dir, deriv_dir):        
-        self.subject        = 'sub-'+str(subject)
+        self.subject        = str(subject)
         self.bids_dir       = str(bids_dir)
         self.deriv_dir       = str(deriv_dir)
         # path to fmriprep output (preprocessed fmri data)
@@ -64,143 +64,34 @@ class housekeeping_class(object):
         print('success: rename_behav_logfiles')
     
     
-    def delete_rsa_files(self):
-        """Delete task-rsa files (memory)
+    def delete_rsa_files(self,):
+        """Delete unneeded task-rsa files to save disk space.
+
+        Notes:
+            letters.feat (stats-only run):
+                filtered_func_data is an identical copy of the concatenated input (>1 GB each)
+                pe* are identical to cope1-52 (+ nuisance PEs); copes/varcopes/zstats are kept
+                corrections and tsplot are not needed after estimation
+            res4d is kept (needed for multivariate noise normalization, if used)
         """
-        
         for session in ['ses-mri01', 'ses-mri02']:
-            ###################
-            # derivatives/first_level/task-rsa/sub-xxx/sub-xxx_ses-mri0x_task-rsa_run-concat_space-MNI152NLin6Asym_res-2_desc-preproc_bold.nii.gz
-            # rm file_path 
-            ###################
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_run-concat_space-T1w_desc-preproc_bold_brain.nii.gz'.format(self.subject, session))
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_ses-concat_task-rsa_run-concat_space-T1w_desc-brain_mask.nii.gz'.format(self.subject))
-            
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_run-concat_space-MNI152NLin6Asym_res-2_desc-preproc_bold.nii.gz'.format(self.subject, session))
-            
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_letters.fsf'.format(self.subject, session))
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_2x2.fsf'.format(self.subject, session))
-            
-            ## filtered_func_data is more than 1 GB each and unused
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_letters.feat'.format(self.subject, session), 'filtered_func_data.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_2x2.feat'.format(self.subject, session), 'filtered_func_data.nii.gz')
-            
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_space-MNI152NLin6Asym_res-2_letters.feat'.format(self.subject, session), 'filtered_func_data.nii.gz')
-            
-            ## copes and pe1 are identical in this design matrix
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_space-MNI152NLin6Asym_res-2_letters.feat'.format(self.subject, session), 'stats', 'cope1.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_space-MNI152NLin6Asym_res-2_letters.feat'.format(self.subject, session), 'stats', 'cope2.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_space-MNI152NLin6Asym_res-2_letters.feat'.format(self.subject, session), 'stats', 'cope3.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_space-MNI152NLin6Asym_res-2_letters.feat'.format(self.subject, session), 'stats', 'cope4.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_space-MNI152NLin6Asym_res-2_letters.feat'.format(self.subject, session), 'stats', 'cope5.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_space-MNI152NLin6Asym_res-2_letters.feat'.format(self.subject, session), 'stats', 'cope6.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_space-MNI152NLin6Asym_res-2_letters.feat'.format(self.subject, session), 'stats', 'cope7.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_space-MNI152NLin6Asym_res-2_letters.feat'.format(self.subject, session), 'stats', 'cope8.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_space-MNI152NLin6Asym_res-2_letters.feat'.format(self.subject, session), 'stats', 'cope9.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_space-MNI152NLin6Asym_res-2_letters.feat'.format(self.subject, session), 'stats', 'cope10.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_space-MNI152NLin6Asym_res-2_letters.feat'.format(self.subject, session), 'stats', 'cope11.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_space-MNI152NLin6Asym_res-2_letters.feat'.format(self.subject, session), 'stats', 'cope12.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_space-MNI152NLin6Asym_res-2_letters.feat'.format(self.subject, session), 'stats', 'cope13.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_space-MNI152NLin6Asym_res-2_letters.feat'.format(self.subject, session), 'stats', 'cope14.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_space-MNI152NLin6Asym_res-2_letters.feat'.format(self.subject, session), 'stats', 'cope15.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_space-MNI152NLin6Asym_res-2_letters.feat'.format(self.subject, session), 'stats', 'cope16.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_space-MNI152NLin6Asym_res-2_letters.feat'.format(self.subject, session), 'stats', 'cope17.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_space-MNI152NLin6Asym_res-2_letters.feat'.format(self.subject, session), 'stats', 'cope18.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_space-MNI152NLin6Asym_res-2_letters.feat'.format(self.subject, session), 'stats', 'cope19.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_space-MNI152NLin6Asym_res-2_letters.feat'.format(self.subject, session), 'stats', 'cope20.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_space-MNI152NLin6Asym_res-2_letters.feat'.format(self.subject, session), 'stats', 'cope21.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_space-MNI152NLin6Asym_res-2_letters.feat'.format(self.subject, session), 'stats', 'cope22.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_space-MNI152NLin6Asym_res-2_letters.feat'.format(self.subject, session), 'stats', 'cope23.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_space-MNI152NLin6Asym_res-2_letters.feat'.format(self.subject, session), 'stats', 'cope24.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_space-MNI152NLin6Asym_res-2_letters.feat'.format(self.subject, session), 'stats', 'cope25.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_space-MNI152NLin6Asym_res-2_letters.feat'.format(self.subject, session), 'stats', 'cope26.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_space-MNI152NLin6Asym_res-2_letters.feat'.format(self.subject, session), 'stats', 'cope27.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_space-MNI152NLin6Asym_res-2_letters.feat'.format(self.subject, session), 'stats', 'cope28.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_space-MNI152NLin6Asym_res-2_letters.feat'.format(self.subject, session), 'stats', 'cope29.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_space-MNI152NLin6Asym_res-2_letters.feat'.format(self.subject, session), 'stats', 'cope30.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_space-MNI152NLin6Asym_res-2_letters.feat'.format(self.subject, session), 'stats', 'cope31.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_space-MNI152NLin6Asym_res-2_letters.feat'.format(self.subject, session), 'stats', 'cope32.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_space-MNI152NLin6Asym_res-2_letters.feat'.format(self.subject, session), 'stats', 'cope33.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_space-MNI152NLin6Asym_res-2_letters.feat'.format(self.subject, session), 'stats', 'cope34.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_space-MNI152NLin6Asym_res-2_letters.feat'.format(self.subject, session), 'stats', 'cope35.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_space-MNI152NLin6Asym_res-2_letters.feat'.format(self.subject, session), 'stats', 'cope36.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_space-MNI152NLin6Asym_res-2_letters.feat'.format(self.subject, session), 'stats', 'cope37.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_space-MNI152NLin6Asym_res-2_letters.feat'.format(self.subject, session), 'stats', 'cope38.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_space-MNI152NLin6Asym_res-2_letters.feat'.format(self.subject, session), 'stats', 'cope39.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_space-MNI152NLin6Asym_res-2_letters.feat'.format(self.subject, session), 'stats', 'cope40.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_space-MNI152NLin6Asym_res-2_letters.feat'.format(self.subject, session), 'stats', 'cope41.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_space-MNI152NLin6Asym_res-2_letters.feat'.format(self.subject, session), 'stats', 'cope42.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_space-MNI152NLin6Asym_res-2_letters.feat'.format(self.subject, session), 'stats', 'cope43.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_space-MNI152NLin6Asym_res-2_letters.feat'.format(self.subject, session), 'stats', 'cope44.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_space-MNI152NLin6Asym_res-2_letters.feat'.format(self.subject, session), 'stats', 'cope45.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_space-MNI152NLin6Asym_res-2_letters.feat'.format(self.subject, session), 'stats', 'cope46.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_space-MNI152NLin6Asym_res-2_letters.feat'.format(self.subject, session), 'stats', 'cope47.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_space-MNI152NLin6Asym_res-2_letters.feat'.format(self.subject, session), 'stats', 'cope48.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_space-MNI152NLin6Asym_res-2_letters.feat'.format(self.subject, session), 'stats', 'cope49.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_space-MNI152NLin6Asym_res-2_letters.feat'.format(self.subject, session), 'stats', 'cope50.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_space-MNI152NLin6Asym_res-2_letters.feat'.format(self.subject, session), 'stats', 'cope51.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_space-MNI152NLin6Asym_res-2_letters.feat'.format(self.subject, session), 'stats', 'cope52.nii.gz')
-            #
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_letters.feat'.format(self.subject, session), 'stats', 'cope1.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_letters.feat'.format(self.subject, session), 'stats', 'cope2.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_letters.feat'.format(self.subject, session), 'stats', 'cope3.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_letters.feat'.format(self.subject, session), 'stats', 'cope4.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_letters.feat'.format(self.subject, session), 'stats', 'cope5.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_letters.feat'.format(self.subject, session), 'stats', 'cope6.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_letters.feat'.format(self.subject, session), 'stats', 'cope7.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_letters.feat'.format(self.subject, session), 'stats', 'cope8.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_letters.feat'.format(self.subject, session), 'stats', 'cope9.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_letters.feat'.format(self.subject, session), 'stats', 'cope10.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_letters.feat'.format(self.subject, session), 'stats', 'cope11.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_letters.feat'.format(self.subject, session), 'stats', 'cope12.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_letters.feat'.format(self.subject, session), 'stats', 'cope13.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_letters.feat'.format(self.subject, session), 'stats', 'cope14.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_letters.feat'.format(self.subject, session), 'stats', 'cope15.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_letters.feat'.format(self.subject, session), 'stats', 'cope16.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_letters.feat'.format(self.subject, session), 'stats', 'cope17.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_letters.feat'.format(self.subject, session), 'stats', 'cope18.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_letters.feat'.format(self.subject, session), 'stats', 'cope19.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_letters.feat'.format(self.subject, session), 'stats', 'cope20.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_letters.feat'.format(self.subject, session), 'stats', 'cope21.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_letters.feat'.format(self.subject, session), 'stats', 'cope22.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_letters.feat'.format(self.subject, session), 'stats', 'cope23.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_letters.feat'.format(self.subject, session), 'stats', 'cope24.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_letters.feat'.format(self.subject, session), 'stats', 'cope25.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_letters.feat'.format(self.subject, session), 'stats', 'cope26.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_letters.feat'.format(self.subject, session), 'stats', 'cope27.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_letters.feat'.format(self.subject, session), 'stats', 'cope28.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_letters.feat'.format(self.subject, session), 'stats', 'cope29.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_letters.feat'.format(self.subject, session), 'stats', 'cope30.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_letters.feat'.format(self.subject, session), 'stats', 'cope31.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_letters.feat'.format(self.subject, session), 'stats', 'cope32.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_letters.feat'.format(self.subject, session), 'stats', 'cope33.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_letters.feat'.format(self.subject, session), 'stats', 'cope34.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_letters.feat'.format(self.subject, session), 'stats', 'cope35.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_letters.feat'.format(self.subject, session), 'stats', 'cope36.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_letters.feat'.format(self.subject, session), 'stats', 'cope37.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_letters.feat'.format(self.subject, session), 'stats', 'cope38.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_letters.feat'.format(self.subject, session), 'stats', 'cope39.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_letters.feat'.format(self.subject, session), 'stats', 'cope40.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_letters.feat'.format(self.subject, session), 'stats', 'cope41.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_letters.feat'.format(self.subject, session), 'stats', 'cope42.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_letters.feat'.format(self.subject, session), 'stats', 'cope43.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_letters.feat'.format(self.subject, session), 'stats', 'cope44.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_letters.feat'.format(self.subject, session), 'stats', 'cope45.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_letters.feat'.format(self.subject, session), 'stats', 'cope46.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_letters.feat'.format(self.subject, session), 'stats', 'cope47.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_letters.feat'.format(self.subject, session), 'stats', 'cope48.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_letters.feat'.format(self.subject, session), 'stats', 'cope49.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_letters.feat'.format(self.subject, session), 'stats', 'cope50.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_letters.feat'.format(self.subject, session), 'stats', 'cope51.nii.gz')
-            # file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_{}_task-rsa_letters.feat'.format(self.subject, session), 'stats', 'cope52.nii.gz')
-            
-    
-            # send command to terminal
-            cmd = 'rm {}'.format(file_path)
-            print(cmd)
-            results = subprocess.call(cmd, shell=True, bufsize=0)
-                                        
-        print('success: delete_rsa_files')
+            feat_dir = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject,
+                '{}_{}_task-rsa_space-MNI152NLin6Asym_res-2_letters.feat'.format(self.subject, session))
+
+            patterns = [
+                # os.path.join(feat_dir, 'filtered_func_data.nii.gz'),
+                # os.path.join(feat_dir, 'stats', 'pe*.nii.gz'),          # all PEs, any number
+                # os.path.join(feat_dir, 'stats', 'corrections.nii.gz'),
+                # os.path.join(feat_dir, 'tsplot'),
+            ]
+
+            for pattern in patterns:
+                for file_path in sorted(glob.glob(pattern)):
+                    cmd = 'rm -rf {}'.format(file_path)
+                    print(cmd)
+                    subprocess.call(cmd, shell=True, bufsize=0)
+
+        print('success: delete_rsa_files {})'.format(self.subject))
     
     
     def delete_rsa_directory(self):
@@ -235,25 +126,29 @@ class housekeeping_class(object):
         """Delete localizer files (memory)
         """
 
-        # for task in ['task-letters', 'task-colors']:
-        for task in ['task-rsa']:
+        for task in ['task-letters', 'task-colors']:
+            for sess in ['ses-mri01', 'ses-mri02']:
         
-            files =[
-                # '{}_ses-concat_task-rsa_run-concat_space-MNI152NLin6Asym_res-2_desc-brain_mask'.format(self.subject),
-                # '{}_ses-concat_{}_space-MNI152NLin6Asym_res-2_desc-preproc_bold.nii.gz'.format(self.subject, task),
-                # '{}_ses-concat_{}_space-T1w_desc-preproc_bold_brain.nii.gz'.format(self.subject, task),
-                # '{}_ses-concat_{}_space-T1w_desc-preproc_bold.nii.gz'.format(self.subject, task),
-            ]
+                files =[
+                    '{}_{}_{}_space-T1w_desc-preproc_bold_brain.nii.gz'.format(self.subject, sess, task),
+                    '{}_{}_{}_space-T1w_desc-preproc_bold.fsf'.format(self.subject, sess, task),
+                    '{}_{}_space-T1w_desc-preproc_bold.fsf'.format(self.subject, task),
+                    
+                    # '{}_ses-concat_task-rsa_run-concat_space-MNI152NLin6Asym_res-2_desc-brain_mask'.format(self.subject),
+                    # '{}_ses-concat_{}_space-MNI152NLin6Asym_res-2_desc-preproc_bold.nii.gz'.format(self.subject, task),
+                    # '{}_ses-concat_{}_space-T1w_desc-preproc_bold_brain.nii.gz'.format(self.subject, task),
+                    # '{}_ses-concat_{}_space-T1w_desc-preproc_bold.nii.gz'.format(self.subject, task),
+                ]
             
-            for f in files:
+                for f in files:
 
-                file_path = os.path.join(self.deriv_dir, 'first_level', task, self.subject, f)
-                ###################
-                # send command to terminal
-                # rm file_path 
-                cmd = 'rm {}'.format(file_path)
-                print(cmd)
-                results = subprocess.call(cmd, shell=True, bufsize=0)
+                    file_path = os.path.join(self.deriv_dir, 'first_level', task, self.subject, f)
+                    ###################
+                    # send command to terminal
+                    # rm file_path 
+                    cmd = 'rm {}'.format(file_path)
+                    print(cmd)
+                    results = subprocess.call(cmd, shell=True, bufsize=0)
                                         
         print('success: delete_loc_files')
     
@@ -373,7 +268,27 @@ class housekeeping_class(object):
                                                     
             print('success: delete_higher_niftis')
             
-            
+    
+    def delete_dcm_directory(self):
+        """Delete RSA feat or gfeat directories
+        """
+
+        folders =[
+            # '{}_input_spm'.format(self.subject),
+            ]
+        
+        for f in folders:
+
+            file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_SPM'.format(self.subject), f)
+            ###################
+            # send command to terminal
+            # rm file_path 
+            cmd = 'rm -r {}'.format(file_path)
+            print(cmd)
+            results = subprocess.call(cmd, shell=True, bufsize=0)
+                                        
+        print('success: delete_rsa_directory')
+           
             
     # def loc_rename_bold(self):
     #     """Match the LOC1 and LOC2 bold acquisition (nifti) files to the letters and colors localizer events.

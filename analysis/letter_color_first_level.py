@@ -29,7 +29,7 @@ from IPython import embed as shell # for Oly's debugging only
 
 class first_level_class(object):
     def __init__(self, subject, analysis_dir, bids_dir, deriv_dir, mask_dir, template_dir, TR):        
-        self.subject        = 'sub-'+str(subject)
+        self.subject        = str(subject)
         self.analysis_dir   = str(analysis_dir)
         self.bids_dir       = str(bids_dir)
         self.deriv_dir      = str(deriv_dir)
@@ -684,8 +684,8 @@ class first_level_class(object):
         
         for session in ['ses-mri01','ses-mri02']:
             
-            fsf_filename = os.path.join(self.first_level_dir, 'task-{}'.format(task), self.subject, '{}_{}_task-{}_2x2.fsf'.format(self.subject, session, task)) # save fsf
-            output_path = os.path.join(self.first_level_dir, 'task-{}'.format(task), self.subject, '{}_{}_task-{}_2x2'.format(self.subject, session, task)) 
+            fsf_filename = os.path.join(self.first_level_dir, 'task-{}'.format(task), self.subject, '{}_{}_task-{}_{}_2x2.fsf'.format(self.subject, session, task, preprocessed_tag)) # save fsf
+            output_path = os.path.join(self.first_level_dir, 'task-{}'.format(task), self.subject, '{}_{}_task-{}_{}_2x2'.format(self.subject, session, task, preprocessed_tag)) 
         
             bold = os.path.join(self.first_level_dir, 'task-{}'.format(task), self.subject, '{}_{}_task-{}_run-concat_{}_brain.nii.gz'.format(self.subject, session, task, preprocessed_tag)) 
             # calculate size of input data

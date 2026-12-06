@@ -53,7 +53,7 @@ sns.plotting_context()
 
 class higher_level_class(object):
     def __init__(self, subjects, analysis_dir, deriv_dir, mask_dir, template_dir, TR):        
-        self.subjects       = ['sub-' + s for s in subjects]
+        self.subjects       = subjects
         self.analysis_dir   = str(analysis_dir)
         self.deriv_dir      = str(deriv_dir)
         self.mask_dir       = str(mask_dir)
@@ -1081,31 +1081,34 @@ class higher_level_class(object):
             # load flattened mri data
             df = pd.read_csv(os.path.join(machine_dir, '{}_extract_voxels_rsa_letters_{}_{}.csv'.format(subject, 'harvardoxford_MNI152NlLin6Asym_2mm', stat)))
             df = df.loc[:, ~df.columns.str.contains('^Unnamed')]
-            df.drop('stat', axis=1, inplace=True)
-            # Extract the letter and color condition from the condition column (e.g., "a_black" -> "a")
-            df["letter"] = df["condition"].str.split("_").str[0]
-            df["trial_type_color"] = df["condition"].str.split("_").str[1]
+            if 'color_name' in df.columns.values: # already processed
+                pass
+            else:
+                df.drop('stat', axis=1, inplace=True)
+                # Extract the letter and color condition from the condition column (e.g., "a_black" -> "a")
+                df["letter"] = df["condition"].str.split("_").str[0]
+                df["trial_type_color"] = df["condition"].str.split("_").str[1]
             
-            # load rsa logfiles per session and concantenate (only load 1 session as stimuli were identical)
-            letters = pd.read_csv(os.path.join(self.first_level_dir, 'task-rsa', subject, '{}_{}_task-rsa_run-concat_events.tsv'.format(subject, 'ses-mri01')) , sep='\t')
-            letters = letters.loc[:, ~letters.columns.str.contains('^Unnamed')]
+                # load rsa logfiles per session and concantenate (only load 1 session as stimuli were identical)
+                letters = pd.read_csv(os.path.join(self.first_level_dir, 'task-rsa', subject, '{}_{}_task-rsa_run-concat_events.tsv'.format(subject, 'ses-mri01')) , sep='\t')
+                letters = letters.loc[:, ~letters.columns.str.contains('^Unnamed')]
 
-            # get columns of interest and only unique values (black and color alwasy the same for each letter per subject)
-            letters_subset = letters[['letter', 'trial_type_color', 'trial_type_letter', 'color_name']].drop_duplicates()
+                # get columns of interest and only unique values (black and color alwasy the same for each letter per subject)
+                letters_subset = letters[['letter', 'trial_type_color', 'trial_type_letter', 'color_name']].drop_duplicates()
             
-            # Merge on letter + black/color
-            merged = df.merge(letters_subset, on=['letter', 'trial_type_color'], how='left')
+                # Merge on letter + black/color
+                merged = df.merge(letters_subset, on=['letter', 'trial_type_color'], how='left')
             
-            # add column for group
-            merged['group'] = np.where(merged['subject'].str.extract(r'(\d+)').astype(int)[0] < 200, 1, 2)
-            # move meaningful columns to front
-            cols_to_move = ['group', 'subject', 'session', 'ev', 'condition', 'letter', 'trial_type_letter', 'trial_type_color', 'color_name']
-            new_order = cols_to_move + [col for col in merged.columns if col not in cols_to_move]
-            merged = merged[new_order]
+                # add column for group
+                merged['group'] = np.where(merged['subject'].str.extract(r'(\d+)').astype(int)[0] < 200, 1, 2)
+                # move meaningful columns to front
+                cols_to_move = ['group', 'subject', 'session', 'ev', 'condition', 'letter', 'trial_type_letter', 'trial_type_color', 'color_name']
+                new_order = cols_to_move + [col for col in merged.columns if col not in cols_to_move]
+                merged = merged[new_order]
                                                 
-            print(merged.shape)
-            merged.head()       
-            merged.to_csv(os.path.join(machine_dir, '{}_extract_voxels_rsa_letters_{}_{}.csv'.format(subject, 'harvardoxford_MNI152NlLin6Asym_2mm', stat)), index=False)
-            print(subject)
+                print(merged.shape)
+                merged.head()       
+                merged.to_csv(os.path.join(machine_dir, '{}_extract_voxels_rsa_letters_{}_{}.csv'.format(subject, 'harvardoxford_MNI152NlLin6Asym_2mm', stat)), index=False)
+                print(subject)
             
         print('success: add_letter_conditions_whole_brain_rsa_letters')
