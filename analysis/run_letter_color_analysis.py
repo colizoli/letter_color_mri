@@ -55,19 +55,19 @@ TR = 1.5 # seconds
 # Levels (switch ON/OFF)
 # ----------------------- 
 run_housekeeping    = False     # change file names, move files, etc.
-run_first_level     = True    # concatenate runs, timing files, 1st level GLMs
-run_higher_level    = False     # group-level analyses and statistics
+run_first_level     = False    # concatenate runs, timing files, 1st level GLMs
+run_higher_level    = True     # group-level analyses and statistics
 
 # -----------------------
 # Participants
 # -----------------------
 participants    = pd.read_csv(os.path.join(bids_dir, 'participants_combined.csv'), dtype=str) # open in textmate, not excel!
-subjects  = participants[participants['mri_cohort'] == '1']['participant_id']
 
-# -----------------------
-# Run housekeeping class
-# -----------------------
+# ---------------------------
+# Run housekeeping class fMRI
+# ---------------------------
 if run_housekeeping:
+    subjects  = participants[participants['mri_cohort'] == '1']['participant_id']
     for s,subject in enumerate(subjects): # go in order of mri        
         # initialize class
         housekeeping = letter_color_housekeeping.housekeeping_class(
@@ -86,10 +86,11 @@ if run_housekeeping:
 
         # shell()
           
-# -----------------------
-# Run first-level class
-# -----------------------   
+# --------------------------
+# Run first-level class fMRI
+# --------------------------   
 if run_first_level:
+    subjects  = participants[participants['mri_cohort'] == '1']['participant_id']
     for s,subject in enumerate(subjects):
         # sessions are looped depending on task
         first_level = letter_color_first_level.first_level_class(
@@ -111,7 +112,7 @@ if run_first_level:
         # first_level.rsa_timing_files_2x2()                # simple 2x2 design: trained/untrained vs. color/black
         # first_level.rsa_letters_fsf()                     # generates the first level FSF for the RSA design
         ### RUN FIRST LEVEL FEATS (AS JOBS) ###
-        first_level.rsa_2x2_fsf()                         # generates the first level FSF for the 2x2 design
+        # first_level.rsa_2x2_fsf()                         # generates the first level FSF for the 2x2 design
         ### RUN FIRST LEVEL FEATS (AS JOBS ~14 hours per subject) ###
         # first_level.rsa_fsl_reg_workaround()              # create a "fake" reg folder with identity matrix and standard image = mean_func
         # first_level.rsa_dcm_split_nifti()                 # for spm, split the four-run concatenated nifti into single volume images and unzip
@@ -140,16 +141,24 @@ if run_first_level:
 # Run higher-level class
 # -----------------------
 if run_higher_level:
+    subjects  = participants['participant_id']
     higher_level = letter_color_higher_level.higher_level_class(
-            subjects     = subjects,
-            analysis_dir = analysis_dir,
-            deriv_dir    = deriv_dir,
-            mask_dir     = mask_dir,
-            template_dir = template_dir,
-            TR           = TR, # repitition time in seconds
+            subjects        = participants,
+            analysis_dir    = analysis_dir,
+            bids_dir        = bids_dir,
+            deriv_dir       = deriv_dir,
+            mask_dir        = mask_dir,
+            template_dir    = template_dir,
+            TR              = TR, # repetition time in seconds
             )
-        
-    # higher_level.dataframe_trained_letters()                # all subjects letter conditions and colors
+    
+    # -----------------------
+    # Exclusion criteria
+    # -----------------------
+    # higher_level.word_counts_exclusion()                  # plot and define exclusion criteria based on word counts
+    higher_level.head_motion_summary()                      # summarize head motion per run from the fMRIPrep confounds files and flag runs.
+    
+    # higher_level.dataframe_trained_letters()              # all subjects letter conditions and colors
     
     # higher_level.dataframe_qualia()                       # calculates the PA score from the questionnaire
     # higher_level.plot_qualia()                            # plots histograms and means of the PA scores
@@ -168,6 +177,9 @@ if run_higher_level:
     
     # higher_level.correlation_consistency_iconic_memory()  # test correlation in the letter conditions between consistency scores and iconic memory performance
     
+    # -----------------------
+    # fMRI
+    # -----------------------
     # higher_level.localizers_randomise_input('letters')    # concatenates all subjects' cope1 in 4th dimension (localizers)
     # higher_level.localizers_randomise_input('colors')     # concatenates all subjects' cope1 in 4th dimension (localizers)
     
@@ -175,12 +187,11 @@ if run_higher_level:
     # higher_level.rsa_letters_conditions()         # concatenates all subjects events files for letter-color conditions
     # higher_level.rsa_letters_combine_events()     # concatenates all subjects events files trial-wise
     
-    
     ### machine learning                
     # higher_level.extract_voxels_rsa_letters()     # v4 ROI
     
     # higher_level.extract_whole_brain_rsa_letters()  # extract all voxels for the RSA task in flattened format
-    higher_level.add_letter_conditions_whole_brain_rsa_letters()    # add conditions for letters, group, training
+    # higher_level.add_letter_conditions_whole_brain_rsa_letters()    # add conditions for letters, group, training
     
     
     

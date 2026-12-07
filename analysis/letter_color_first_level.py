@@ -763,7 +763,7 @@ class first_level_class(object):
                     except: # skip subject missing a session
                         break
             
-                identity_mat_source = os.path.join(self.analysis_dir, 'templates', 'ident.mat') # identity matrix copied from FSL directory
+                identity_mat_source = os.path.join(self.template_dir, 'ident.mat') # identity matrix copied from FSL directory
                 identity_mat_dest = os.path.join(reg_dir, 'example_func2standard.mat')
             
                 mean_func_source = os.path.join(feat_dir, 'mean_func.nii.gz') # source mean_func
@@ -1085,7 +1085,7 @@ class first_level_class(object):
             
                 for preprocessed_tag in ['space-MNI152NLin6Asym_res-2_desc-preproc_bold' ]: #'space-T1w_desc-preproc_bold'
                 
-                    template_filename = os.path.join(self.analysis_dir, 'templates', 'task-{}_first_level_template.fsf'.format(task))
+                    template_filename = os.path.join(self.template_dir, 'task-{}_first_level_template.fsf'.format(task))
     
                     markers = [
                         '[$OUTPUT_PATH]', 
@@ -1177,7 +1177,7 @@ class first_level_class(object):
                         except: # skip subject missing a session
                             break
                 
-                    identity_mat_source = os.path.join(self.analysis_dir, 'templates', 'ident.mat') # identity matrix copied from FSL directory
+                    identity_mat_source = os.path.join(self.template_dir, 'ident.mat') # identity matrix copied from FSL directory
                     identity_mat_dest = os.path.join(reg_dir, 'example_func2standard.mat')
                 
                     mean_func_source = os.path.join(feat_dir, 'mean_func.nii.gz') # source mean_func
@@ -1208,7 +1208,7 @@ class first_level_class(object):
             
             for preprocessed_tag in ['space-MNI152NLin6Asym_res-2_desc-preproc_bold', ]: # 'space-T1w_desc-preproc_bold'
             
-                template_filename = os.path.join(self.analysis_dir, 'templates', 'task-{}_second_level_template.fsf'.format(task))
+                template_filename = os.path.join(self.template_dir, 'task-{}_second_level_template.fsf'.format(task))
 
                 markers = [
                     '[$OUTPUT_PATH]', 

@@ -8,7 +8,7 @@ Python version 3.9
 
 """
 
-import os, subprocess, sys
+import os, subprocess, sys, glob
 import shutil as sh
 import pandas as pd
 import numpy as np
@@ -52,13 +52,14 @@ sns.plotting_context()
 
 
 class higher_level_class(object):
-    def __init__(self, subjects, analysis_dir, deriv_dir, mask_dir, template_dir, TR):        
+    def __init__(self, subjects, analysis_dir, bids_dir, deriv_dir, mask_dir, template_dir, TR):        
         self.subjects       = subjects
         self.analysis_dir   = str(analysis_dir)
+        self.bids_dir       = str(bids_dir)
         self.deriv_dir      = str(deriv_dir)
         self.mask_dir       = str(mask_dir)
         self.template_dir   = str(template_dir)
-        self.TR             = str(TR)  
+        self.TR             = str(TR)
         
         # path to fmriprep output (preprocessed fmri data)
         self.fmriprep_dir = os.path.join(self.deriv_dir, 'fmriprep')
@@ -155,37 +156,160 @@ class higher_level_class(object):
             'y_color',
             'z_color', 
         ]
+    
+        
+    def word_counts_exclusion(self, count_col='words', thresholds=(100000, 75000, 50000, 25000)):
+        '''Plot word counts per group and mark whether participants meet reading thresholds.
+
+        Notes:
+            All four participant series pooled; boxplots per group (preferred vs. yoked).
+            Reading amount is used as a covariate for training effects, not for exclusion.
+            Adds columns meets_100k, meets_75k, meets_50k, meets_25k (missing word count -> empty).
+            Saves figure: figures/word_counts_boxplot.pdf
+            Saves table:  higher_level/task-questionnaires/word_counts_thresholds.csv
+        '''
+        wc = pd.read_csv(os.path.join(self.bids_dir, 'phenotype', 'wordcounts.csv'))
+        wc[count_col] = pd.to_numeric(wc[count_col].astype(str).str.replace(r'[,\s]', '', regex=True), errors='coerce')
+        df = self.subjects[['participant_id', 'mri_cohort', 'group']].merge(wc, on='participant_id', how='left')
+
+        ########## THRESHOLD COLUMNS ##########
+        for t in thresholds:
+            col = 'meets_{}k'.format(t // 1000)
+            df[col] = (df[count_col] >= t).astype('boolean')
+            df.loc[df[count_col].isna(), col] = pd.NA   # unknown if no word count
+
+        ########## BOXPLOT ##########
+        groups = ['preferred', 'yoked']
+        fig = plt.figure(figsize=(3,3))
+        ax = fig.add_subplot(111)
+        ax.boxplot([df.loc[df['group'] == g, count_col].dropna() for g in groups], widths=0.5, showfliers=False)
+
+        for i, g in enumerate(groups):
+            this = df[(df['group'] == g) & df[count_col].notna()]
+            x = i + 1 + np.random.uniform(-0.12, 0.12, len(this))
+            ax.scatter(x, this[count_col], s=6, color='black', alpha=0.5, zorder=3)
+
+        for t in thresholds:
+            ax.axhline(t, lw=0.5, ls='--', color='red', alpha=0.4)
+            ax.text(2.45, t, '{}k'.format(t // 1000), fontsize=5, color='red', va='center')
+
+        ax.set_xticks([1, 2])
+        ax.set_xticklabels(['Preferred\nN={}'.format(df.loc[df['group'] == 'preferred', count_col].notna().sum()),
+                            'Yoked\nN={}'.format(df.loc[df['group'] == 'yoked', count_col].notna().sum())])
+        ax.set_ylabel('Word count')
+        ax.set_title('Filled = MRI, open = behavioral')
+
+        sns.despine(offset=10, trim=True)
+        plt.tight_layout()
+        fig.savefig(os.path.join(self.figure_dir, 'word_counts_boxplot.pdf'))
+
+        ########## SAVE + SUMMARY ##########
+        df.to_csv(os.path.join(self.higher_level_dir, 'task-questionnaires', 'word_counts_thresholds.csv'), index=False)
+        meets_cols = ['meets_{}k'.format(t // 1000) for t in thresholds]
+        print('Participants NOT meeting each threshold (all / MRI only):')
+        for col in meets_cols:
+            print('  {}: {} / {}'.format(col, int((df[col] == False).sum()),
+                                         int(((df[col] == False) & (df['mri_cohort'] == 1)).sum())))
+        print('success: word_counts_exclusion')
         
     
-    def housekeeping(self,):
-        # change folders and filenames from ses-1 to ses-01 
-        
-        bids_session = ['ses-01', 'ses-02']
-                
-        ###################
-        # RENAME folder' 'ses-1' to 'ses-01' 
-        ###################
-        for s,subject in enumerate(self.subjects):
-            for ss,session in enumerate(['ses-1', 'ses-2']):
-                dir_path = os.path.join(self.deriv_dir, 'sub-{}'.format(subject), session)
-                dir_new_path = os.path.join(self.deriv_dir, 'sub-{}'.format(subject), bids_session[ss])
-                if not os.path.isdir(dir_new_path):
-                    os.rename(dir_path, os.path.join(dir_path, dir_new_path)) # old,new
-                    print('old={} , new={}'.format(dir_path,dir_new_path))
+    def head_motion_summary(self, fd_mean_max=0.3, fd_spike=0.5, pct_spike_max=20, min_rsa_runs=2):
+        '''Summarize head motion per run from the fMRIPrep confounds files, flag runs and participants.
 
-        
-        ###################
-        # RENAME 'behav' 'ses-1' to 'ses-01' in behav logfile names
-        ###################
-        for s,subject in enumerate(self.subjects):
-            for ss,session in enumerate(['ses-1', 'ses-2']): # old session names!
-                dir_path = os.path.join(self.deriv_dir, 'sub-{}'.format(subject), bids_session[ss], 'behav')
-                for f in os.listdir(dir_path):
-                    f_new = f.replace(session, bids_session[ss])
-                    if not os.path.exists(f_new):
-                        os.rename(os.path.join(dir_path, f),os.path.join(dir_path, f_new)) # old,new
-                        print('old={} , new={}'.format(f,f_new))
+        Args:
+            fd_mean_max (float): exclude run if mean FD > this (mm)
+            fd_spike (float): FD threshold for a 'spike' volume (mm)
+            pct_spike_max (float): exclude run if % spike volumes > this
+            min_rsa_runs (int): exclude participant if fewer clean RSA runs than this per session
 
+        Notes:
+            Run exclusion: mean FD > fd_mean_max OR % spikes > pct_spike_max (max FD is reported, not used).
+            RSA: same number of runs used in both sessions (= min number of clean runs over sessions),
+                 choosing the runs with the lowest mean FD -> column use_run.
+            Localizers: usable sessions listed per localizer task.
+            Saves higher_level/task-motion/head_motion_runs.csv (one row per subject x session x task x run)
+                  higher_level/task-motion/head_motion_subjects.csv (one row per subject)
+        '''
+        subjects = self.subjects[self.subjects['mri_cohort'] == '1']['participant_id']
+        out_dir = os.path.join(self.higher_level_dir, 'task-motion')
+        os.makedirs(out_dir, exist_ok=True)
+
+        ########## RUN LEVEL ##########
+        rows = []
+        for subject in subjects:
+            files = sorted(glob.glob(os.path.join(self.fmriprep_dir, subject, 'ses-*', 'func',
+                                                  '*_desc-confounds_timeseries.tsv')))
+            for f in files:
+                name = os.path.basename(f)
+                parts = dict(p.split('-', 1) for p in name.split('_') if '-' in p)
+                conf = pd.read_csv(f, sep='\t')
+                fd = conf['framewise_displacement'].values
+                rows.append({
+                    'subject': subject,
+                    'session': 'ses-' + parts.get('ses', ''),
+                    'task': parts.get('task', ''),
+                    'run': parts.get('run', '1'),
+                    'n_volumes': len(conf),
+                    'fd_mean': np.nanmean(fd),
+                    'fd_max': np.nanmax(fd),
+                    'pct_fd_spike': 100 * np.nanmean(fd[1:] > fd_spike),
+                    'n_motion_outliers': int(conf.columns.str.startswith('motion_outlier').sum()),
+                    'max_abs_trans_mm': conf[['trans_x', 'trans_y', 'trans_z']].abs().max().max(),
+                    'max_abs_rot_deg': np.degrees(conf[['rot_x', 'rot_y', 'rot_z']].abs().max().max()),
+                })
+
+        df = pd.DataFrame(rows)
+        df['exclude_run'] = (df['fd_mean'] > fd_mean_max) | (df['pct_fd_spike'] > pct_spike_max)
+        df['use_run'] = ~df['exclude_run']   # localizers: every clean run is used
+
+        ########## RSA: SAME NUMBER OF RUNS IN BOTH SESSIONS ##########
+        is_rsa = df['task'].str.contains('RSA')
+        sub_rows = []
+        for subject in subjects:
+            rsa = df[is_rsa & (df['subject'] == subject)]
+            clean = rsa[~rsa['exclude_run']]
+            n_clean = clean.groupby('session').size().reindex(['ses-mri01', 'ses-mri02'], fill_value=0)
+            n_use = int(n_clean.min())
+
+            # use the n_use cleanest runs per session
+            df.loc[rsa.index, 'use_run'] = False
+            for session in ['ses-mri01', 'ses-mri02']:
+                keep = clean[clean['session'] == session].nsmallest(n_use, 'fd_mean').index
+                df.loc[keep, 'use_run'] = True
+
+            row = {
+                'subject': subject,
+                'rsa_clean_runs_ses-mri01': int(n_clean['ses-mri01']),
+                'rsa_clean_runs_ses-mri02': int(n_clean['ses-mri02']),
+                'rsa_runs_used_per_session': n_use,
+                'rsa_runs_used_ses-mri01': ','.join(sorted(df.loc[is_rsa & (df['subject'] == subject) & df['use_run'] & (df['session'] == 'ses-mri01'), 'run'].astype(str))),
+                'rsa_runs_used_ses-mri02': ','.join(sorted(df.loc[is_rsa & (df['subject'] == subject) & df['use_run'] & (df['session'] == 'ses-mri02'), 'run'].astype(str))),
+                'rsa_fd_mean_used': df.loc[is_rsa & (df['subject'] == subject) & df['use_run'], 'fd_mean'].mean(),
+                'exclude_subject': n_use < min_rsa_runs,
+            }
+
+            # localizers: which sessions are usable per localizer task
+            for task in sorted(df.loc[df['task'].str.contains('LOC'), 'task'].unique()):
+                loc = df[(df['subject'] == subject) & (df['task'] == task) & df['use_run']]
+                row['{}_usable_sessions'.format(task)] = ','.join(sorted(loc['session'])) if len(loc) else 'none'
+            sub_rows.append(row)
+
+        df_sub = pd.DataFrame(sub_rows)
+
+        ########## SAVE ##########
+        df.to_csv(os.path.join(out_dir, 'head_motion_runs.csv'), index=False)
+        df_sub.to_csv(os.path.join(out_dir, 'head_motion_subjects.csv'), index=False)
+
+        print('Runs flagged: {} of {}'.format(int(df['exclude_run'].sum()), len(df)))
+        print('Participants with fewer RSA runs than 4 per session:')
+        print(df_sub[df_sub['rsa_runs_used_per_session'] < 4][['subject', 'rsa_clean_runs_ses-mri01', 'rsa_clean_runs_ses-mri02',
+              'rsa_runs_used_per_session', 'rsa_runs_used_ses-mri01', 'rsa_runs_used_ses-mri02', 'exclude_subject']].to_string(index=False))
+        print('Participants excluded (< {} RSA runs per session): {}'.format(min_rsa_runs, df_sub.loc[df_sub['exclude_subject'], 'subject'].tolist()))
+        loc_cols = [c for c in df_sub.columns if c.endswith('_usable_sessions')]
+        print('Localizers not usable in both sessions:')
+        print(df_sub[(df_sub[loc_cols] != 'ses-mri01,ses-mri02').any(axis=1)][['subject'] + loc_cols].to_string(index=False))
+        print(df.groupby(['task', 'session'])['fd_mean'].describe().round(3))
+        print('success: head_motion_summary')
         
         
     def dataframe_qualia(self,):    
