@@ -97,7 +97,7 @@ class housekeeping_class(object):
     def delete_rsa_directory(self):
         """Delete RSA feat or gfeat directories
         """
-
+        
         folders =[
             # '{}_ses-mri01_task-rsa_2x2.feat'.format(self.subject),
             # '{}_ses-mri02_task-rsa_2x2.feat'.format(self.subject),
@@ -107,6 +107,8 @@ class housekeeping_class(object):
             # '{}_ses-mri02_task-rsa_letters.feat'.format(self.subject),
             # '{}_ses-mri01_task-rsa_space-MNI152NLin6Asym_res-2_letters.feat'.format(self.subject),
             # '{}_ses-mri02_task-rsa_space-MNI152NLin6Asym_res-2_letters.feat'.format(self.subject),
+            # '{}_ses-mri01_task-rsa_space-MNI152NLin6Asym_res-2_desc-preproc_bold_2x2.feat'.format(self.subject),
+            # '{}_ses-mri02_task-rsa_space-MNI152NLin6Asym_res-2_desc-preproc_bold_2x2.feat'.format(self.subject),
             ]
         
         for f in folders:
@@ -130,9 +132,9 @@ class housekeeping_class(object):
             for sess in ['ses-mri01', 'ses-mri02']:
         
                 files =[
-                    '{}_{}_{}_space-T1w_desc-preproc_bold_brain.nii.gz'.format(self.subject, sess, task),
-                    '{}_{}_{}_space-T1w_desc-preproc_bold.fsf'.format(self.subject, sess, task),
-                    '{}_{}_space-T1w_desc-preproc_bold.fsf'.format(self.subject, task),
+                    # '{}_{}_{}_space-MNI152NLin6Asym_res-2_desc-preproc_bold_brain.nii.gz'.format(self.subject, sess, task),
+                    # '{}_{}_{}_space-T1w_desc-preproc_bold.fsf'.format(self.subject, sess, task),
+                    # '{}_{}_space-T1w_desc-preproc_bold.fsf'.format(self.subject, task),
                     
                     # '{}_ses-concat_task-rsa_run-concat_space-MNI152NLin6Asym_res-2_desc-brain_mask'.format(self.subject),
                     # '{}_ses-concat_{}_space-MNI152NLin6Asym_res-2_desc-preproc_bold.nii.gz'.format(self.subject, task),
@@ -162,7 +164,6 @@ class housekeeping_class(object):
         else:
             
             for task in ['task-letters', 'task-colors']:
-            # for task in [ 'task-colors']:
         
                 folders =[
                     # 2nd level
@@ -205,12 +206,12 @@ class housekeeping_class(object):
             # '{}_roi-letters_31.nii.gz'.format(self.subject),
             # '{}_roi-letters_top200voxels.csv'.format(self.subject),
             # '{}_roi-letters_top200voxels.nii.gz'.format(self.subject)
-            '{}_colors_OFG_R_in_bold.nii'.format(self.subject),
-            '{}_colors_OFG_R_in_T1w.nii.gz'.format(self.subject),
-            '{}_IPLD_in_bold.nii'.format(self.subject),
-            '{}_IPLD_in_T1w.nii.gz'.format(self.subject),
-            '{}_letters_VOT_L_in_bold.nii'.format(self.subject),
-            '{}_letters_VOT_L_in_T1w.nii.gz'.format(self.subject)
+            # '{}_colors_OFG_R_in_bold.nii'.format(self.subject),
+        #     '{}_colors_OFG_R_in_T1w.nii.gz'.format(self.subject),
+        #     '{}_IPLD_in_bold.nii'.format(self.subject),
+        #     '{}_IPLD_in_T1w.nii.gz'.format(self.subject),
+        #     '{}_letters_VOT_L_in_bold.nii'.format(self.subject),
+        #     '{}_letters_VOT_L_in_T1w.nii.gz'.format(self.subject)
             
         ]
     
@@ -227,46 +228,29 @@ class housekeeping_class(object):
         print('success: delete_rois')
     
     
-    def delete_higher_niftis(self):
+    def delete_niftis(self):
         """Delete nifti files in higher_level subject folders (memory)
         """
         
-        for session in ['ses-mri01', 'ses-mri02']:
-            ###################
-            # rm file_path 
-            ###################
-            dir_path = os.path.join(self.deriv_dir, self.subject, session, 'func')
-            # niftis
-            for f in glob.glob(os.path.join(dir_path, "*.nii.gz")):
-                
+        for task in ['task-rsa']:
+            
+            files =[
+                # '{}_ses-concat_{}_run-concat_space-MNI152NLin6Asym_res-2_desc-brain_mask.nii.gz'.format(self.subject, task),
+                # '{}_ses-mri01_{}_run-concat_space-MNI152NLin6Asym_res-2_desc-preproc_bold_brain.nii.gz'.format(self.subject, task),
+                # '{}_ses-mri02_{}_run-concat_space-MNI152NLin6Asym_res-2_desc-preproc_bold_brain.nii.gz'.format(self.subject, task),
+            ]
+        
+            for f in files:
+
+                file_path = os.path.join(self.deriv_dir, 'first_level', task, self.subject, f)
+                ###################
                 # send command to terminal
-                cmd = 'rm {}'.format(f)
+                # rm file_path 
+                cmd = 'rm {}'.format(file_path)
                 print(cmd)
                 results = subprocess.call(cmd, shell=True, bufsize=0)
-            
-            # json
-            for f in glob.glob(os.path.join(dir_path, "*.json")):
-                
-                # send command to terminal
-                cmd = 'rm {}'.format(f)
-                print(cmd)
-                results = subprocess.call(cmd, shell=True, bufsize=0)
-                
-            # fmap
-            dir_path = os.path.join(self.deriv_dir, self.subject, session, 'fmap')                            
-            # send command to terminal
-            cmd = 'rm -r {}'.format(dir_path)
-            print(cmd)
-            results = subprocess.call(cmd, shell=True, bufsize=0)
-            
-            # anat
-            dir_path = os.path.join(self.deriv_dir, self.subject, session, 'anat')                            
-            # send command to terminal
-            cmd = 'rm -r {}'.format(dir_path)
-            print(cmd)
-            results = subprocess.call(cmd, shell=True, bufsize=0)
                                                     
-            print('success: delete_higher_niftis')
+            print('success: delete_niftis')
             
     
     def delete_dcm_directory(self):

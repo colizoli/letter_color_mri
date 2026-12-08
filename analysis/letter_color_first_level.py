@@ -87,98 +87,82 @@ class first_level_class(object):
         self.first_level_job.close()
             
     
-    def rsa_combine_brain_masks(self, task='rsa'):
-        """Make a union of the brain masks across all runs and sessions of the RSA task. 
-        
-        Args:
-            task (str): which task. Default 'rsa'
-        
-        Notes:
-            Save combined mask in first level directory.
-            Note that the brain masks are slighly different per run and per session. 
-            Taking the union results in including all voxels in all runs and sessions.
-        """
-        
-        
-        for preprocessed_tag in ['space-MNI152NLin6Asym_res-2_desc-brain_mask', ]: # 'space-T1w_desc-brain_mask'
-        
-            brain_masks = []
-        
-            for session in ['ses-mri01', 'ses-mri02']:
-                
-                # path to combined mask 
-                out_file = os.path.join(self.first_level_dir, 'task-{}'.format(task), self.subject, '{}_ses-concat_task-{}_run-concat_{}.nii.gz'.format(self.subject, task, preprocessed_tag))
-                
-                # loop runs and save masks
-                for r, this_run in enumerate(['run-1', 'run-2', 'run-3', 'run-4']): 
-                    for this_file in os.listdir(os.path.join(self.fmriprep_dir, self.subject, session, 'func')):
-                        if (this_run in this_file) and (preprocessed_tag in this_file) and ('nii.gz' in this_file):
-                            nii_path = os.path.join(self.fmriprep_dir, self.subject, session, 'func', '{}_{}_task-cmrr2isomb4TR1500RSA_dir-AP_{}_{}.nii.gz'.format(self.subject, session, this_run, preprocessed_tag))
-                            brain_masks.append(nii_path)
+    def get_rsa_runs(self, session):
+         """RSA runs to use for this subject and session (e.g. ['run-1', 'run-3']).
 
-            # send command to terminal
-            if len(brain_masks) == 4: # one subject had only 3 runs
-                cmd = 'fslmaths {} -add {} -add {} -add {} -add {} -add {} -add {} -add {} -bin {}'.format(brain_masks[0], brain_masks[1], brain_masks[2], brain_masks[3], brain_masks[4], brain_masks[5], brain_masks[6], brain_masks[7],out_file)
-            else:
-                cmd = 'fslmaths {} -add {} -add {} -add {} -add {} -add {} -bin {}'.format(brain_masks[0], brain_masks[1], brain_masks[2], brain_masks[3], brain_masks[4], brain_masks[5],out_file)
-            print(cmd)
-            results = subprocess.call(cmd, shell=True, bufsize=0)
-        print('success: rsa_combine_brain_masks')
+         Notes:
+             From higher_level/task-motion/head_motion_subjects.csv (head_motion_summary()):
+             same number of runs in both sessions, lowest mean FD.
+         """
+         df = pd.read_csv(os.path.join(self.deriv_dir, 'higher_level', 'task-motion', 'head_motion_subjects.csv'))
+         runs = str(df.loc[df['subject'] == self.subject, 'rsa_runs_used_{}'.format(session)].iloc[0]).split(',')
+         return ['run-{}'.format(r) for r in sorted(runs, key=int)]
+         
+         
+    def rsa_combine_brain_masks(self, task='rsa'):
+        """Intersection of the fMRIPrep brain masks of all used runs (both sessions) of the RSA task.
+
+        Notes:
+            A voxel is included only if it is inside the brain mask of every used run in both sessions,
+            so every voxel in the GLMs and ROIs has data in all runs.
+            Runs are selected by get_rsa_runs() (head motion).
+        """
+        preprocessed_tag = 'space-MNI152NLin6Asym_res-2'
+        out_file = os.path.join(self.first_level_dir, 'task-{}'.format(task), self.subject, '{}_ses-concat_task-{}_run-concat_{}_desc-brain_mask.nii.gz'.format(self.subject, task, preprocessed_tag))
+
+        brain_masks = []
+        for session in ['ses-mri01', 'ses-mri02']:
+            for this_run in self.get_rsa_runs(session):
+                brain_masks.append(os.path.join(self.fmriprep_dir, self.subject, session, 'func',
+                    '{}_{}_task-cmrr2isomb4TR1500RSA_dir-AP_{}_{}_desc-brain_mask.nii.gz'.format(self.subject, session, this_run, preprocessed_tag)))
+
+        cmd = 'fslmaths {} {} -bin {}'.format(brain_masks[0], ' '.join('-mul {}'.format(m) for m in brain_masks[1:]), out_file)
+        print(cmd)
+        results = subprocess.call(cmd, shell=True, bufsize=0)
+        print('success: rsa_combine_brain_masks {} ({} masks)'.format(self.subject, len(brain_masks)))
     
     
     def rsa_combine_epi(self, task='rsa'):
-        """Concatenate the 4 runs per session of EPI data to perform a single GLM (RSA task).
-        
-        Args:
-            task (str): which task. Default 'rsa'
-        
+        """Concatenate the used runs per session of EPI data to perform a single GLM (RSA task).
+
         Notes:
-            The output is the concantenated bold of all runs (input to first level).
-            TO DO: Equalize number of runs per session per participant (in case of missing runs).
+            Runs are selected by get_rsa_runs() (head motion; same number of runs in both sessions).
+            The _TRs.tsv only lists the used runs, so rsa_combine_events() and
+            rsa_nuisance_regressors() automatically use the same runs and offsets.
         """
-                
-        for preprocessed_tag in ['space-MNI152NLin6Asym_res-2_desc-brain_mask', ]: # 'space-T1w_desc-brain_mask'
-        
-            for session in ['ses-mri01','ses-mri02']:
-            
-                df_trs = pd.DataFrame() # save number of TRs for events file concatenation
-            
-                # output is the concantenated bold of all runs per session (input to first level)
-                out_file = os.path.join(self.first_level_dir, 'task-{}'.format(task), self.subject, '{}_{}_task-{}_run-concat_{}.nii.gz'.format(self.subject, session, task, preprocessed_tag))
-            
-                bold = []
-                for r, this_run in enumerate(['run-1', 'run-2', 'run-3', 'run-4']): 
-                    for this_file in os.listdir(os.path.join(self.fmriprep_dir, self.subject, session, 'func')):
-                        if (this_run in this_file) and (preprocessed_tag in this_file) and ('nii.gz' in this_file):
-                            nii_path = os.path.join(self.fmriprep_dir, self.subject, session, 'func', '{}_{}_task-cmrr2isomb4TR1500RSA_dir-AP_{}_{}.nii.gz'.format(self.subject, session, this_run, preprocessed_tag))
-                            proxy_img = nib.load(nii_path)
-                            nii_data = np.asarray(proxy_img.dataobj) # memory problems
-                            # count TRs
-                            df_trs[this_run] = [nii_data.shape[-1]] # 4th dimension
-                            # append to list
-                            bold.append(nii_data)
-                            del nii_data, proxy_img
-                            if '1' in this_run:
-                                save_path = nii_path
-                            
-                bold = np.concatenate(bold, axis=-1) # concatenate list to one long ndarray
-            
-                # get nifti header from first run
-                n1 = nib.load(save_path)
-                out_data = nib.Nifti1Image(bold, affine=n1.affine, header=n1.header) # pass affine and header from last MNI image
-                out_data.set_data_dtype(np.float32)
-                nib.save(out_data, out_file)
-            
-                # save trs per session
-                df_trs.to_csv(os.path.join(self.first_level_dir, 'task-{}'.format(task), self.subject, '{}_{}_task-{}_TRs.tsv'.format(self.subject, session, task)), sep='\t')
-                try:
-                    print(self.subject + ' ' + session + ' ' +  bold.shape)
-                except:
-                    print(self.subject)
-                    print(session)
-                    print(bold.shape)
-                del bold, n1, out_data
-                    
+        preprocessed_tag = 'space-MNI152NLin6Asym_res-2'
+
+        for session in ['ses-mri01', 'ses-mri02']:
+            runs = self.get_rsa_runs(session)
+            df_trs = pd.DataFrame()  # number of TRs per used run (for events/nuisance concatenation)
+            out_file = os.path.join(self.first_level_dir, 'task-{}'.format(task), self.subject, '{}_{}_task-{}_run-concat_{}_desc-preproc_bold.nii.gz'.format(self.subject, session, task, preprocessed_tag))
+
+            bold = []
+            counter = 0
+            for this_run in runs:
+                nii_path = os.path.join(self.fmriprep_dir, self.subject, session, 'func', '{}_{}_task-cmrr2isomb4TR1500RSA_dir-AP_{}_{}_desc-preproc_bold.nii.gz'.format(self.subject, session, this_run, preprocessed_tag))
+                if counter == 0: # save affine and header data of first run for output
+                    n1 = nib.load(nii_path)
+                    nii_data = np.asarray(n1.dataobj)
+                else:
+                    nii_data = np.asarray(nib.load(nii_path).dataobj)
+                # all runs
+                df_trs[this_run] = [nii_data.shape[-1]]  # 4th dimension
+                bold.append(nii_data)
+                del nii_data
+                counter += 1
+
+            bold = np.concatenate(bold, axis=-1)
+
+            # header from the first used run
+            out_data = nib.Nifti1Image(bold, affine=n1.affine, header=n1.header)
+            out_data.set_data_dtype(np.float32)
+            nib.save(out_data, out_file)
+
+            df_trs.to_csv(os.path.join(self.first_level_dir, 'task-{}'.format(task), self.subject, '{}_{}_task-{}_TRs.tsv'.format(self.subject, session, task)), sep='\t')
+            print('{} {}: runs {}, shape {}'.format(self.subject, session, runs, bold.shape))
+            del bold, n1, out_data
+
         print('success: rsa_combine_epi')
     
     
@@ -192,20 +176,17 @@ class first_level_class(object):
             Save the masked EPI in first level directory.
         """
         
-        # make sure same order as preprocessed_tag
-        brain_mask_tags = ['space-MNI152NLin6Asym_res-2_desc-brain_mask'] #  'space-T1w_desc-brain_mask'
-
-        for tag, preprocessed_tag in enumerate(['space-MNI152NLin6Asym_res-2_desc-preproc_bold' ]): # 'space-T1w_desc-preproc_bold'
+        for preprocessed_tag in ['space-MNI152NLin6Asym_res-2']: # 'space-T1w'
         
             for session in ['ses-mri01','ses-mri02']:
                 
-                # path to masked EPI from localizers
-                out_file = os.path.join(self.first_level_dir, 'task-{}'.format(task), self.subject, '{}_{}_task-{}_run-concat_{}_brain.nii.gz'.format(self.subject, session, task, preprocessed_tag))
-                # path to EPI from localizers
-                epi = os.path.join(self.first_level_dir, 'task-{}'.format(task), self.subject, '{}_{}_task-{}_run-concat_{}.nii.gz'.format(self.subject, session, task, preprocessed_tag))
+                # path to masked EPI
+                out_file = os.path.join(self.first_level_dir, 'task-{}'.format(task), self.subject, '{}_{}_task-{}_run-concat_{}_desc-preproc_bold_brain.nii.gz'.format(self.subject, session, task, preprocessed_tag))
+                # path to EPI (overwrite current file to avoid duplicate data)
+                epi = os.path.join(self.first_level_dir, 'task-{}'.format(task), self.subject, '{}_{}_task-{}_run-concat_{}_desc-preproc_bold.nii.gz'.format(self.subject, session, task, preprocessed_tag))
                 
                 # path to combined mask from RSA task 
-                brain_mask = os.path.join(self.first_level_dir, 'task-rsa', self.subject, '{}_ses-concat_task-rsa_run-concat_{}.nii.gz'.format(self.subject, brain_mask_tags[tag]))
+                brain_mask = os.path.join(self.first_level_dir, 'task-rsa', self.subject, '{}_ses-concat_task-rsa_run-concat_{}_desc-brain_mask.nii.gz'.format(self.subject, preprocessed_tag))
                 
                 # send command to terminal
                 cmd = 'fslmaths {} -mas {} {}'.format(epi, brain_mask, out_file)
@@ -215,7 +196,7 @@ class first_level_class(object):
                 ###################
                 # Delete unmasked EPI to save memory
                 # rm file_path 
-                cmd = 'rm {}'.format(epi)
+                # cmd = 'rm {}'.format(epi)
                 print(cmd)
                 results = subprocess.call(cmd, shell=True, bufsize=0)
         print('success: rsa_mask_epi')
@@ -226,9 +207,6 @@ class first_level_class(object):
         
         Args:
             task (str): which task. Default 'rsa'
-        
-        Notes:
-            To DO Equalize number of runs per session per participant (in case of missing runs).
         """
                 
         for session in ['ses-mri01','ses-mri02']:
@@ -665,7 +643,7 @@ class first_level_class(object):
             Oddball trials are nuisance EV, physiological and motion regressors are listed in the confound text file.
             Run the actual FSF as batch script or from the command line: feat task-rsa_sub-01_ses-01.fsf
         """
-        preprocessed_tag = 'space-MNI152NLin6Asym_res-2_desc-preproc_bold'
+        preprocessed_tag = 'space-MNI152NLin6Asym_res-2'
         
         template_filename = os.path.join(self.template_dir, 'task-rsa_2x2_first_level_template.fsf')
     
@@ -687,7 +665,7 @@ class first_level_class(object):
             fsf_filename = os.path.join(self.first_level_dir, 'task-{}'.format(task), self.subject, '{}_{}_task-{}_{}_2x2.fsf'.format(self.subject, session, task, preprocessed_tag)) # save fsf
             output_path = os.path.join(self.first_level_dir, 'task-{}'.format(task), self.subject, '{}_{}_task-{}_{}_2x2'.format(self.subject, session, task, preprocessed_tag)) 
         
-            bold = os.path.join(self.first_level_dir, 'task-{}'.format(task), self.subject, '{}_{}_task-{}_run-concat_{}_brain.nii.gz'.format(self.subject, session, task, preprocessed_tag)) 
+            bold = os.path.join(self.first_level_dir, 'task-{}'.format(task), self.subject, '{}_{}_task-{}_run-concat_{}_desc-preproc_bold_brain.nii.gz'.format(self.subject, session, task, preprocessed_tag)) 
             # calculate size of input data
             nii = nib.load(bold).get_fdata() # only do once 
             nr_trs = str(nii.shape[-1])
@@ -918,6 +896,28 @@ class first_level_class(object):
         localizer_df.to_csv(os.path.join(self.first_level_dir, 'task-colors', self.subject, '{}_task-colors_localizer_matching.tsv'.format(self.subject)), sep='\t')
         print('success: loc_match_bold')
 
+    
+    def get_usable_localizer_sessions(self, task):
+        """Sessions in which the localizer of this task ('letters' or 'colors') passed the motion criteria.
+
+        Notes:
+            LOC01/LOC02 refer to different localizers depending on acquisition order:
+            the mapping per session comes from loc_match_bold() (sub-xxx_task-xxx_localizer_matching.tsv).
+            Motion flags come from higher_level/task-motion/head_motion_runs.csv (head_motion_summary()).
+        """
+        matching = pd.read_csv(os.path.join(self.first_level_dir, 'task-{}'.format(task), self.subject,'{}_task-{}_localizer_matching.tsv'.format(self.subject, task)), sep='\t')
+        motion = pd.read_csv(os.path.join(self.deriv_dir, 'higher_level', 'task-motion', 'head_motion_runs.csv'))
+
+        usable = []
+        for _, row in matching.iterrows():
+            this_run = motion[(motion['subject'] == self.subject) & (motion['session'] == row['session']) &
+                              (motion['task'] == 'cmrr2isomb4TR1500{}'.format(row[task]))]
+            if len(this_run) == 1 and not this_run['exclude_run'].iloc[0]:
+                usable.append(row['session'])
+            else:
+                print('{} {} {} ({}): excluded (motion or missing)'.format(self.subject, task, row['session'], row[task]))
+        return usable
+        
         
     def loc_mask_epi(self,):
         """Mask the EPI image with the brain mask made from the RSA task per localizer and save in first_level. 
@@ -925,16 +925,8 @@ class first_level_class(object):
         Notes:
             Save the masked EPI in first level directory.
         """
-        
-        # make sure same order as preprocessed_tag
-        # brain_mask_tags = ['space-MNI152NLin6Asym_res-2_desc-brain_mask', 'space-T1w_desc-brain_mask']
-        # for tag, preprocessed_tag in enumerate(['space-MNI152NLin6Asym_res-2_desc-preproc_bold', 'space-T1w_desc-preproc_bold']):
-        
-        # brain_mask_tags = ['space-T1w_desc-brain_mask']
-        # for tag, preprocessed_tag in enumerate([ 'space-T1w_desc-preproc_bold']):
             
-        brain_mask_tags = ['space-MNI152NLin6Asym_res-2_desc-brain_mask']
-        for tag, preprocessed_tag in enumerate([ 'space-MNI152NLin6Asym_res-2_desc-preproc_bold']):
+        for preprocessed_tag in ['space-MNI152NLin6Asym_res-2']:
         
             for task in ['letters', 'colors']:
                 
@@ -949,16 +941,23 @@ class first_level_class(object):
                         break
                     
                     # path to EPI from localizers
-                    epi = os.path.join(self.fmriprep_dir, self.subject, session, 'func', '{}_{}_task-cmrr2isomb4TR1500{}_dir-AP_{}.nii.gz'.format(self.subject, session, this_loc, preprocessed_tag))
+                    epi = os.path.join(self.fmriprep_dir, self.subject, session, 'func', '{}_{}_task-cmrr2isomb4TR1500{}_dir-AP_{}_desc-preproc_bold.nii.gz'.format(self.subject, session, this_loc, preprocessed_tag))
                     
                     # path to masked EPI from localizers
-                    out_file = os.path.join(self.first_level_dir, 'task-{}'.format(task), self.subject, '{}_{}_task-{}_{}_brain.nii.gz'.format(self.subject, session, task, preprocessed_tag))
+                    out_file = os.path.join(self.first_level_dir, 'task-{}'.format(task), self.subject, '{}_{}_task-{}_{}__desc-preproc_bold_brain.nii.gz'.format(self.subject, session, task, preprocessed_tag))
                 
                     # path to combined mask from RSA task 
-                    brain_mask = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_ses-concat_task-rsa_run-concat_{}.nii.gz'.format(self.subject, brain_mask_tags[tag]))
+                    brain_mask = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_ses-concat_task-rsa_run-concat_{}_desc-brain_mask.nii.gz'.format(self.subject, preprocessed_tag))
                 
                     # send command to terminal
                     cmd = 'fslmaths {} -mas {} {}'.format(epi, brain_mask, out_file)
+                    print(cmd)
+                    results = subprocess.call(cmd, shell=True, bufsize=0)
+                    
+                    ###################
+                    # Delete unmasked EPI to save memory
+                    # rm file_path 
+                    # cmd = 'rm {}'.format(epi)
                     print(cmd)
                     results = subprocess.call(cmd, shell=True, bufsize=0)
         print('success: loc_mask_epi')
@@ -983,15 +982,16 @@ class first_level_class(object):
             # open matching localizer dataframe
             localizer_df = pd.read_csv(os.path.join(self.first_level_dir, 'task-{}'.format(task), self.subject, '{}_task-{}_localizer_matching.tsv'.format(self.subject, task)), sep='\t')
                         
-            for session in ['ses-mri01','ses-mri02']:
+            for session in self.get_usable_localizer_sessions('colors'): # gives sessions
                 
                 save_regressors = pd.DataFrame() # output file
                 
                 # grab correct localizer for current session for current task
                 this_loc = localizer_df[(localizer_df['session']==session)][task]
+                                
                 try:
                     this_loc = str(np.array(this_loc)[0])
-                except: # one subject is missing localizers from one session
+                except: # missing localizers from one session
                     break
                     
                 # output of fmriprep per subject, per session, per run
@@ -1043,7 +1043,7 @@ class first_level_class(object):
             # timing files directory
             timing_files_dir = os.path.join(self.first_level_dir, 'task-{}'.format(task), self.subject, '{}_task-{}_timing_files'.format(self.subject, task))
             
-            for session in ['ses-mri01', 'ses-mri02']:
+            for session in self.get_usable_localizer_sessions('colors'): # gives sessions
                 for this_file in os.listdir(os.path.join(self.bids_dir, self.subject, session, 'func')):
                     if ('task-{}loc'.format(task) in this_file) and ('events' in this_file):
                         print(this_file)
@@ -1081,7 +1081,7 @@ class first_level_class(object):
 
         for t,task in enumerate(localizers):
             
-            for session in ['ses-mri01','ses-mri02']:
+            for session in self.get_usable_localizer_sessions(task): # gets sessions
             
                 for preprocessed_tag in ['space-MNI152NLin6Asym_res-2_desc-preproc_bold' ]: #'space-T1w_desc-preproc_bold'
                 
@@ -1163,7 +1163,7 @@ class first_level_class(object):
         
         for t,task in enumerate(localizers):
             
-            for session in ['ses-mri01','ses-mri02']:
+            for session in self.get_usable_localizer_sessions(task):
             
                 for preprocessed_tag in ['space-MNI152NLin6Asym_res-2_desc-preproc_bold', ]: # 'space-T1w_desc-preproc_bold'
 
@@ -1205,7 +1205,10 @@ class first_level_class(object):
         localizers = ['letters', 'colors']
         
         for t,task in enumerate(localizers):
-            
+            if len(self.get_usable_localizer_sessions(task)) < 2:
+                print('{} {}: fewer than 2 usable sessions, no second level (single-session ROI)'.format(self.subject, task))
+                continue
+
             for preprocessed_tag in ['space-MNI152NLin6Asym_res-2_desc-preproc_bold', ]: # 'space-T1w_desc-preproc_bold'
             
                 template_filename = os.path.join(self.template_dir, 'task-{}_second_level_template.fsf'.format(task))
@@ -1429,19 +1432,14 @@ class first_level_class(object):
         }
 
         for task, masks in localizers.items():
-            task_dir = os.path.join(self.first_level_dir, 'task-{}'.format(task), self.subject)
-            gfeat = os.path.join(task_dir, '{}_task-{}_{}_desc-preproc_bold.gfeat'.format(self.subject, task, space))
-            if os.path.exists(gfeat):
-                # fixed effects across both sessions
-                zstat_file = os.path.join(gfeat, 'cope1.feat', 'stats', 'zstat1.nii.gz')
-            else:
-                # only one session available: use the session-level FEAT (sub-228)
-                feat = glob.glob(os.path.join(task_dir, '{}_ses-mri0*_task-{}_{}_desc-preproc_bold.feat'.format(self.subject, task, space)))[0]
-                zstat_file = os.path.join(feat, 'stats', 'zstat1.nii.gz')
+            zstat_file = self.get_localizer_zstat(task)
+            if zstat_file is None:
+                print('{} {}: no usable localizer, no ROI'.format(self.subject, task))
+                continue
             print('{} {} localizer: {}'.format(self.subject, task, zstat_file))
             zstat = nib.load(zstat_file)
             z = zstat.get_fdata()
-
+         
             for mask in masks:
                 anat = nib.load(os.path.join(self.mask_dir, 'anatomical', '{}_MNI152NLin6Asym.nii.gz'.format(mask))).get_fdata()
 
@@ -1497,14 +1495,15 @@ class first_level_class(object):
             
             
     def get_localizer_zstat(self, task):
-        """Path to the localizer z-map: fixed effects (.gfeat) if available, else the single session (.feat)."""
-        space = 'space-MNI152NLin6Asym_res-2'
+        """Localizer z-map: fixed effects (.gfeat) if both sessions usable, else the usable session's .feat."""
+        tag = 'space-MNI152NLin6Asym_res-2_desc-preproc_bold'
         task_dir = os.path.join(self.first_level_dir, 'task-{}'.format(task), self.subject)
-        gfeat = os.path.join(task_dir, '{}_task-{}_{}_desc-preproc_bold.gfeat'.format(self.subject, task, space))
-        if os.path.exists(gfeat):
-            return os.path.join(gfeat, 'cope1.feat', 'stats', 'zstat1.nii.gz')
-        feat = glob.glob(os.path.join(task_dir, '{}_ses-mri0*_task-{}_{}_desc-preproc_bold.feat'.format(self.subject, task, space)))[0]
-        return os.path.join(feat, 'stats', 'zstat1.nii.gz')
+        sessions = self.get_usable_localizer_sessions(task)
+        if len(sessions) == 2:
+            return os.path.join(task_dir, '{}_task-{}_{}.gfeat'.format(self.subject, task, tag), 'cope1.feat', 'stats', 'zstat1.nii.gz')
+        if len(sessions) == 1:
+            return os.path.join(task_dir, '{}_{}_task-{}_{}.feat'.format(self.subject, sessions[0], task, tag), 'stats', 'zstat1.nii.gz')
+        return None   # no usable localizer
 
 
     def roi_zstat_summary(self, N=200):

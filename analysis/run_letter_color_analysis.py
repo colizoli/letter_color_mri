@@ -54,14 +54,15 @@ TR = 1.5 # seconds
 # -----------------------
 # Levels (switch ON/OFF)
 # ----------------------- 
-run_housekeeping    = False     # change file names, move files, etc.
-run_first_level     = False    # concatenate runs, timing files, 1st level GLMs
-run_higher_level    = True     # group-level analyses and statistics
+run_housekeeping    = False   # change file names, move files, etc.
+run_first_level     = True    # concatenate runs, timing files, 1st level GLMs
+run_higher_level    = False   # group-level analyses and statistics
 
 # -----------------------
 # Participants
 # -----------------------
-participants    = pd.read_csv(os.path.join(bids_dir, 'participants_combined.csv'), dtype=str) # open in textmate, not excel!
+# participants    = pd.read_csv(os.path.join(bids_dir, 'participants_combined.csv'), dtype=str) # open in textmate, not excel!
+participants    = pd.read_csv(os.path.join(bids_dir, 'participants_process.csv'), dtype=str) # open in textmate, not excel!
 
 # ---------------------------
 # Run housekeeping class fMRI
@@ -81,8 +82,8 @@ if run_housekeeping:
         # housekeeping.delete_loc_files()      # delete task-letters and/or task-colors files
         # housekeeping.delete_loc_directory()  # delete directory (gfeat or feat)
         # housekeeping.delete_rois()           # delete old rois out of subj_masks directories
-        # housekeeping.delete_higher_niftis()  # delete old rois out of subj_masks directories
-        # housekeeping.delete_dcm_directory()    # delete DCM input files
+        # housekeeping.delete_niftis()         # delete nifti files out of task directories
+        # housekeeping.delete_dcm_directory()  # delete DCM input files
 
         # shell()
           
@@ -122,7 +123,7 @@ if run_first_level:
         # first_level.loc_mask_epi()                        # apply brain mask to localizers
         # first_level.loc_nuisance_regressors()             # volume-based physiological components, motion parameters, cosine (low-fres), and run means
         # first_level.loc_timing_files()                    # timing files for localizers GLM
-        # first_level.loc_fsf()                               # generates the first level FSF for the localizers
+        # first_level.loc_fsf()                             # generates the first level FSF for the localizers
         ### RUN FIRST LEVEL FEATS (AS JOBS) ###
         # first_level.loc_fsl_reg_workaround()              # create a "fake" reg folder with identity matrix and standard image = mean_func
         # first_level.loc_second_level_fsf()                # after first levels are finished, generates the second level FSF (subject mean) for the localizers
@@ -132,7 +133,7 @@ if run_first_level:
         ### After group-level FEAT has been run on both localizers ###
         # first_level.define_group_level_rois()             # Define functional ROIs at group level, only need to run once, not for all subjects
         # first_level.transform_atlas_masks_to_mni_bold()   # reorients the Harvard Oxford masks to match the BOLD data in RAS
-        # first_level.make_topN_rois()                       # grab the top N voxels within each anatomical mask per localizer
+        # first_level.make_topN_rois()                      # grab the top N voxels within each anatomical mask per localizer
         # first_level.count_roi_voxels()                    # counts voxels for each ROI and overlap, outputs in single dataframe in derivatives/first_level
         # first_level.roi_zstat_summary()
         # shell() # stop here or repeats ALL subjects!
@@ -156,7 +157,7 @@ if run_higher_level:
     # Exclusion criteria
     # -----------------------
     # higher_level.word_counts_exclusion()                  # plot and define exclusion criteria based on word counts
-    higher_level.head_motion_summary()                      # summarize head motion per run from the fMRIPrep confounds files and flag runs.
+    # higher_level.head_motion_summary()                      # summarize head motion per run from the fMRIPrep confounds files and flag runs.
     
     # higher_level.dataframe_trained_letters()              # all subjects letter conditions and colors
     
