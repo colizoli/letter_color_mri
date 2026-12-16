@@ -61,8 +61,8 @@ run_higher_level    = False   # group-level analyses and statistics
 # -----------------------
 # Participants
 # -----------------------
-# participants    = pd.read_csv(os.path.join(bids_dir, 'participants_combined.csv'), dtype=str) # open in textmate, not excel!
-participants    = pd.read_csv(os.path.join(bids_dir, 'participants_process.csv'), dtype=str) # open in textmate, not excel!
+participants    = pd.read_csv(os.path.join(bids_dir, 'participants_combined.csv'), dtype=str) # open in textmate, not excel!
+# participants    = pd.read_csv(os.path.join(bids_dir, 'participants_process.csv'), dtype=str) # open in textmate, not excel!
 
 # ---------------------------
 # Run housekeeping class fMRI
@@ -120,10 +120,10 @@ if run_first_level:
         
         ### FIRST LEVEL FOR LOCALIZERS (separate sessions then average in 2nd level)
         # first_level.loc_match_bold()                      # match loc1 and loc2 in nifti file to letters and colors in events files
-        # first_level.loc_mask_epi()                        # apply brain mask to localizers
-        # first_level.loc_nuisance_regressors()             # volume-based physiological components, motion parameters, cosine (low-fres), and run means
-        # first_level.loc_timing_files()                    # timing files for localizers GLM
-        # first_level.loc_fsf()                             # generates the first level FSF for the localizers
+        first_level.loc_mask_epi()                        # apply brain mask to localizers
+        first_level.loc_nuisance_regressors()             # volume-based physiological components, motion parameters, cosine (low-fres), and run means
+        first_level.loc_timing_files()                    # timing files for localizers GLM
+        first_level.loc_fsf()                             # generates the first level FSF for the localizers
         ### RUN FIRST LEVEL FEATS (AS JOBS) ###
         # first_level.loc_fsl_reg_workaround()              # create a "fake" reg folder with identity matrix and standard image = mean_func
         # first_level.loc_second_level_fsf()                # after first levels are finished, generates the second level FSF (subject mean) for the localizers
@@ -136,6 +136,7 @@ if run_first_level:
         # first_level.make_topN_rois()                      # grab the top N voxels within each anatomical mask per localizer
         # first_level.count_roi_voxels()                    # counts voxels for each ROI and overlap, outputs in single dataframe in derivatives/first_level
         # first_level.roi_zstat_summary()
+        
         # shell() # stop here or repeats ALL subjects!
         
 # -----------------------

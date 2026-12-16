@@ -895,28 +895,6 @@ class first_level_class(object):
         localizer_df['colors'] = colors
         localizer_df.to_csv(os.path.join(self.first_level_dir, 'task-colors', self.subject, '{}_task-colors_localizer_matching.tsv'.format(self.subject)), sep='\t')
         print('success: loc_match_bold')
-
-    
-    def get_usable_localizer_sessions(self, task):
-        """Sessions in which the localizer of this task ('letters' or 'colors') passed the motion criteria.
-
-        Notes:
-            LOC01/LOC02 refer to different localizers depending on acquisition order:
-            the mapping per session comes from loc_match_bold() (sub-xxx_task-xxx_localizer_matching.tsv).
-            Motion flags come from higher_level/task-motion/head_motion_runs.csv (head_motion_summary()).
-        """
-        matching = pd.read_csv(os.path.join(self.first_level_dir, 'task-{}'.format(task), self.subject,'{}_task-{}_localizer_matching.tsv'.format(self.subject, task)), sep='\t')
-        motion = pd.read_csv(os.path.join(self.deriv_dir, 'higher_level', 'task-motion', 'head_motion_runs.csv'))
-
-        usable = []
-        for _, row in matching.iterrows():
-            this_run = motion[(motion['subject'] == self.subject) & (motion['session'] == row['session']) &
-                              (motion['task'] == 'cmrr2isomb4TR1500{}'.format(row[task]))]
-            if len(this_run) == 1 and not this_run['exclude_run'].iloc[0]:
-                usable.append(row['session'])
-            else:
-                print('{} {} {} ({}): excluded (motion or missing)'.format(self.subject, task, row['session'], row[task]))
-        return usable
         
         
     def loc_mask_epi(self,):
@@ -944,7 +922,7 @@ class first_level_class(object):
                     epi = os.path.join(self.fmriprep_dir, self.subject, session, 'func', '{}_{}_task-cmrr2isomb4TR1500{}_dir-AP_{}_desc-preproc_bold.nii.gz'.format(self.subject, session, this_loc, preprocessed_tag))
                     
                     # path to masked EPI from localizers
-                    out_file = os.path.join(self.first_level_dir, 'task-{}'.format(task), self.subject, '{}_{}_task-{}_{}__desc-preproc_bold_brain.nii.gz'.format(self.subject, session, task, preprocessed_tag))
+                    out_file = os.path.join(self.first_level_dir, 'task-{}'.format(task), self.subject, '{}_{}_task-{}_{}_desc-preproc_bold_brain.nii.gz'.format(self.subject, session, task, preprocessed_tag))
                 
                     # path to combined mask from RSA task 
                     brain_mask = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, '{}_ses-concat_task-rsa_run-concat_{}_desc-brain_mask.nii.gz'.format(self.subject, preprocessed_tag))
@@ -953,73 +931,73 @@ class first_level_class(object):
                     cmd = 'fslmaths {} -mas {} {}'.format(epi, brain_mask, out_file)
                     print(cmd)
                     results = subprocess.call(cmd, shell=True, bufsize=0)
-                    
-                    ###################
-                    # Delete unmasked EPI to save memory
-                    # rm file_path 
-                    # cmd = 'rm {}'.format(epi)
-                    print(cmd)
-                    results = subprocess.call(cmd, shell=True, bufsize=0)
+
         print('success: loc_mask_epi')
 
+    
+    def get_usable_localizer_sessions(self, task):
+        """Sessions in which the localizer of this task ('letters' or 'colors') passed the motion criteria.
 
+        Notes:
+            LOC01/LOC02 refer to different localizers depending on acquisition order:
+            the mapping per session comes from loc_match_bold() (sub-xxx_task-xxx_localizer_matching.tsv).
+            Motion flags come from higher_level/task-motion/head_motion_runs.csv (head_motion_summary()).
+        """
+        matching = pd.read_csv(os.path.join(self.first_level_dir, 'task-{}'.format(task), self.subject,'{}_task-{}_localizer_matching.tsv'.format(self.subject, task)), sep='\t')
+        motion = pd.read_csv(os.path.join(self.deriv_dir, 'higher_level', 'task-motion', 'head_motion_runs.csv'))
+
+        usable = []
+        for _, row in matching.iterrows():
+            this_run = motion[(motion['subject'] == self.subject) & (motion['session'] == row['session']) &
+                              (motion['task'] == 'cmrr2isomb4TR1500{}'.format(row[task]))]
+            if len(this_run) == 1 and not this_run['exclude_run'].iloc[0]:
+                usable.append(row['session'])
+            else:
+                print('{} {} {} ({}): excluded (motion or missing)'.format(self.subject, task, row['session'], row[task]))
+        return usable
+        
+        
     def loc_nuisance_regressors(self, ):
-        """Combine all nuisance regressors into a single file (localizers).
+        """Combine all nuisance regressors into a single file per localizer and session.
         
         Notes:
             Includes the following nuisance regressors:
-            1. first 5 principle components of the compcor output of fmriprep (white matter and csf).
+            1. first 5 principal components of the anatomical CompCor output of fmriprep (white matter and CSF).
             2. 6 motion parameters from fmriprep.
-            3. cosine regressors for low-frequency drift.
+            3. all cosine regressors fmriprep made for this run (low-frequency drift, 128 s high-pass);
+               the number depends on run length.
+            Only sessions that passed the motion criteria (get_usable_localizer_sessions()).
+            A file listing the column names is saved alongside.
                     
-            confounds file name: derivatives/fmriprep/sub-xxx/ses-mri-xx/func/sub-xxx_ses-mrixx_task-cmrr2isomb4TR1500LOCXX_dir-AP_run-x_desc-confounds_timeseries.tsv
-            anatomical compcor column names in confounds file: a_comp_cor_00, a_comp_cor_01, a_comp_cor_02, a_comp_cor_03, a_comp_cor_04
-            motion column names in confounds file: trans_x, trans_y, trans_z, rot_x, rot_y, rot_z
+            confounds file name: derivatives/fmriprep/sub-xxx/ses-mri-xx/func/sub-xxx_ses-mrixx_task-cmrr2isomb4TR1500LOCXX_dir-AP_desc-confounds_timeseries.tsv
         """
+        compcor_names = ['a_comp_cor_{:02d}'.format(i) for i in range(5)]
+        motion_names = ['trans_x', 'trans_y', 'trans_z', 'rot_x', 'rot_y', 'rot_z']
         
         for task in ['letters', 'colors']:
             
-            # open matching localizer dataframe
+            # open matching localizer dataframe (LOC01/LOC02 -> letters/colors per session)
             localizer_df = pd.read_csv(os.path.join(self.first_level_dir, 'task-{}'.format(task), self.subject, '{}_task-{}_localizer_matching.tsv'.format(self.subject, task)), sep='\t')
                         
-            for session in self.get_usable_localizer_sessions('colors'): # gives sessions
-                
-                save_regressors = pd.DataFrame() # output file
+            for session in self.get_usable_localizer_sessions(task):
                 
                 # grab correct localizer for current session for current task
-                this_loc = localizer_df[(localizer_df['session']==session)][task]
-                                
-                try:
-                    this_loc = str(np.array(this_loc)[0])
-                except: # missing localizers from one session
-                    break
+                this_loc = str(localizer_df.loc[localizer_df['session'] == session, task].iloc[0])
                     
-                # output of fmriprep per subject, per session, per run
+                # output of fmriprep per subject, per session
                 confounds = pd.read_csv(os.path.join(self.fmriprep_dir, self.subject, session, 'func', '{}_{}_task-cmrr2isomb4TR1500{}_dir-AP_desc-confounds_timeseries.tsv'.format(self.subject, session, this_loc)), sep='\t', float_precision='high')
-                # compcor
-                save_regressors['a_comp_cor_00'] = np.array(confounds['a_comp_cor_00'])
-                save_regressors['a_comp_cor_01'] = np.array(confounds['a_comp_cor_01'])
-                save_regressors['a_comp_cor_02'] = np.array(confounds['a_comp_cor_02'])
-                save_regressors['a_comp_cor_03'] = np.array(confounds['a_comp_cor_03'])
-                save_regressors['a_comp_cor_04'] = np.array(confounds['a_comp_cor_04'])
-                # motion
-                save_regressors['trans_x'] = np.array(confounds['trans_x'])
-                save_regressors['trans_y'] = np.array(confounds['trans_y'])
-                save_regressors['trans_z'] = np.array(confounds['trans_z'])
-                save_regressors['rot_x'] = np.array(confounds['rot_x'])
-                save_regressors['rot_y'] = np.array(confounds['rot_y'])
-                save_regressors['rot_z'] = np.array(confounds['rot_z'])
-                # cosine (low-frequency drift)
-                save_regressors['cosine00'] = np.array(confounds['cosine00'])
-                save_regressors['cosine01'] = np.array(confounds['cosine01'])
-                save_regressors['cosine02'] = np.array(confounds['cosine02'])
-                save_regressors['cosine03'] = np.array(confounds['cosine03'])
-                             
-                save_regressors = save_regressors.fillna(0)   
-                # save without headers and without index, tab separated
-                save_regressors.to_csv(
-                    os.path.join(self.first_level_dir, 'task-{}'.format(task), self.subject, '{}_{}_task-{}_nuisance_regressors.txt'.format(self.subject, session, task)),
-                    sep='\t', float_format='%.16f', header=None, index_label=False, index=False)
+                
+                # compcor, motion, and all cosines in this file
+                cosine_names = [c for c in confounds.columns if c.startswith('cosine')]
+                save_regressors = confounds[compcor_names + motion_names + cosine_names].fillna(0)
+                
+                # save without headers and without index, tab separated (FEAT format)
+                out_base = os.path.join(self.first_level_dir, 'task-{}'.format(task), self.subject, '{}_{}_task-{}_nuisance_regressors'.format(self.subject, session, task))
+                save_regressors.to_csv(out_base + '.txt', sep='\t', float_format='%.16f', header=None, index=False)
+                pd.Series(save_regressors.columns).to_csv(out_base + '_columns.txt', header=False, index=False)
+                
+                print('{} {} {} ({}): {} volumes, {} columns ({} cosines)'.format(
+                    self.subject, task, session, this_loc, save_regressors.shape[0], save_regressors.shape[1], len(cosine_names)))
             
         print('success: loc_nuisance_regressors {}'.format(self.subject))
 
