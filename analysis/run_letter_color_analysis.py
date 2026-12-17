@@ -4,7 +4,7 @@
 """
 letter_color_housekeeping.py
 Created by O.Colizoli
-Last update: 15-04-2026
+Last update: 17-12-2026
 Python version 3.9
 
 The following packages need to be installed because they are called from the command line, not imported:
@@ -116,22 +116,24 @@ if run_first_level:
         # first_level.rsa_2x2_fsf()                         # generates the first level FSF for the 2x2 design
         ### RUN FIRST LEVEL FEATS (AS JOBS ~14 hours per subject) ###
         # first_level.rsa_fsl_reg_workaround()              # create a "fake" reg folder with identity matrix and standard image = mean_func
+        # first_level.rsa_2x2_second_level_fsf()            # 2nd level per participant: fixed effects over sessions (2x2); skips motion-excluded participants
+        ### RUN SECOND LEVEL FEATS (AS JOBS) ###
+        
+        ### DO I STILL NEED THIS ONE??
         # first_level.rsa_dcm_split_nifti()                 # for spm, split the four-run concatenated nifti into single volume images and unzip
         
         ### FIRST LEVEL FOR LOCALIZERS (separate sessions then average in 2nd level)
         # first_level.loc_match_bold()                      # match loc1 and loc2 in nifti file to letters and colors in events files
-        first_level.loc_mask_epi()                        # apply brain mask to localizers
+        # first_level.loc_mask_epi()                        # apply brain mask to localizers
         first_level.loc_nuisance_regressors()             # volume-based physiological components, motion parameters, cosine (low-fres), and run means
         first_level.loc_timing_files()                    # timing files for localizers GLM
         first_level.loc_fsf()                             # generates the first level FSF for the localizers
         ### RUN FIRST LEVEL FEATS (AS JOBS) ###
         # first_level.loc_fsl_reg_workaround()              # create a "fake" reg folder with identity matrix and standard image = mean_func
-        # first_level.loc_second_level_fsf()                # after first levels are finished, generates the second level FSF (subject mean) for the localizers
+        # first_level.loc_second_level_fsf()                # 2nd level per participant: fixed effects over sessions (localizers)
         ### RUN SECOND LEVEL FEATS (AS JOBS) ###
-        ## note: reorganize sub-228 to gfeat to match folder structure
         
-        ### After group-level FEAT has been run on both localizers ###
-        # first_level.define_group_level_rois()             # Define functional ROIs at group level, only need to run once, not for all subjects
+        ### After group-level FEAT has been run on both localizers (define_group_level_rois() is in the higher-level script) ###
         # first_level.transform_atlas_masks_to_mni_bold()   # reorients the Harvard Oxford masks to match the BOLD data in RAS
         # first_level.make_topN_rois()                      # grab the top N voxels within each anatomical mask per localizer
         # first_level.count_roi_voxels()                    # counts voxels for each ROI and overlap, outputs in single dataframe in derivatives/first_level
@@ -142,8 +144,14 @@ if run_first_level:
 # -----------------------
 # Run higher-level class
 # -----------------------
+# Behavioral analysis streams (defined in STREAMS in letter_color_higher_level.py):
+#   'all'      = full sample, outputs in derivatives/higher_level/stream-all/
+#   'words50k' = participants who read at least 50,000 words (yoked partners kept),
+#                outputs in derivatives/higher_level/stream-words50k/
+behavioral_streams = ['all']  # e.g. ['all', 'words50k', 'words75k'] to run all
+
 if run_higher_level:
-    subjects  = participants['participant_id']
+    # fMRI and exclusion criteria: always the full participant list (stream 'all')
     higher_level = letter_color_higher_level.higher_level_class(
             subjects        = participants,
             analysis_dir    = analysis_dir,
@@ -152,36 +160,30 @@ if run_higher_level:
             mask_dir        = mask_dir,
             template_dir    = template_dir,
             TR              = TR, # repetition time in seconds
+            stream          = 'all',
             )
     
     # -----------------------
     # Exclusion criteria
     # -----------------------
     # higher_level.word_counts_exclusion()                  # plot and define exclusion criteria based on word counts
-    # higher_level.head_motion_summary()                      # summarize head motion per run from the fMRIPrep confounds files and flag runs.
-    
-    # higher_level.dataframe_trained_letters()              # all subjects letter conditions and colors
-    
-    # higher_level.dataframe_qualia()                       # calculates the PA score from the questionnaire
-    # higher_level.plot_qualia()                            # plots histograms and means of the PA scores
-    
-    # higher_level.dataframe_choose_pairs()                 # all group1 and group2's choices in a single dataframe
-    # higher_level.plot_choose_pairs()                      # pie charts for frequency of color choices
-    
-    # higher_level.dataframe_subjects_iconic_memory()       # generates the dataframe for iconic memory higher level analysis
-    # higher_level.dataframe_anova_iconic_memory()          # generates the dataframe for the ANOVA in JASP
-    # higher_level.plot_anova_iconic_memory()                 # plot ANOVA 2x2 (collapsed over groups)
-
-    # higher_level.dataframe_subjects_cieluv()              # converts from hexcodes to cieluv all subjects letters
-    # higher_level.dataframe_subjects_consistency()         # generates the dataframe for the consistency score all subjects all letters
-    # higher_level.dataframe_anova_consistency()            # generates the dataframe for the ANOVA in JASP
-    # higher_level.plot_anova_consistency()                 # plot ANOVA 2x2 (collapsed over groups)
-    
-    # higher_level.correlation_consistency_iconic_memory()  # test correlation in the letter conditions between consistency scores and iconic memory performance
+    # higher_level.head_motion_summary()                    # summarize head motion per run from the fMRIPrep confounds files and flag runs.
     
     # -----------------------
-    # fMRI
+    # 2x2 analysis conditions
     # -----------------------
+    # (2nd level per participant is in the first-level script: first_level.rsa_2x2_second_level_fsf())
+    # higher_level.rsa_2x2_level3_fsf()                     # group level effects with and without word count covariate
+    
+    # -----------------------
+    # fMRI (NEEDS UPDATING)
+    # -----------------------
+    
+    # -----------------------
+    # Localizer ROIs (group level)
+    # -----------------------
+    # higher_level.define_group_level_rois()                # after the group localizer FEATs: group-level ROIs, run once
+    
     # higher_level.localizers_randomise_input('letters')    # concatenates all subjects' cope1 in 4th dimension (localizers)
     # higher_level.localizers_randomise_input('colors')     # concatenates all subjects' cope1 in 4th dimension (localizers)
     
@@ -195,5 +197,62 @@ if run_higher_level:
     # higher_level.extract_whole_brain_rsa_letters()  # extract all voxels for the RSA task in flattened format
     # higher_level.add_letter_conditions_whole_brain_rsa_letters()    # add conditions for letters, group, training
     
-    
-    
+    # -----------------------
+    # Behavioral analyses, per stream
+    # -----------------------
+    for stream in behavioral_streams:
+        behavior = letter_color_higher_level.higher_level_class(
+                subjects        = participants,
+                analysis_dir    = analysis_dir,
+                bids_dir        = bids_dir,
+                deriv_dir       = deriv_dir,
+                mask_dir        = mask_dir,
+                template_dir    = template_dir,
+                TR              = TR, # repetition time in seconds
+                stream          = stream, # selects participants + output folder; writes included_participants.csv
+                )
+        
+        behavior.behav_missing_files()                    # overview of which behavioral logfiles were found per participant
+        
+        # -----------------------
+        # Qualia reports
+        # -----------------------    
+        behavior.dataframe_qualia()                       # calculates the PA and vividness scores from the questionnaire
+        behavior.plot_qualia()                            # plots histograms and means of the PA and vividness scores
+        behavior.inspect_new_negative_items()             # reliability and item correlations, incl. exploratory items
+        behavior.vividness_reading()                      # does reading amount predict vividness (regressions + correlations)
+        
+        # -----------------------
+        # Letter-color pair preferences
+        # -----------------------
+        behavior.dataframe_choose_pairs()                 # all group1 and group2's choices in a single dataframe
+        behavior.similarity_yoked_choose_pairs()          # compute how similar the groups' choices were
+        behavior.plot_choose_pairs()                      # pie charts for frequency of color choices
+        
+        # -----------------------
+        # Iconic memory
+        # -----------------------
+        behavior.dataframe_subjects_iconic_memory()       # generates the dataframe for iconic memory higher level analysis
+        behavior.dataframe_anova_iconic_memory()          # generates the dataframe for the ANOVA in JASP
+        behavior.plot_anova_iconic_memory()               # plot ANOVA 2x2 (collapsed over groups)
+        
+        # -----------------------
+        # Letter-color consistency
+        # -----------------------
+        behavior.dataframe_subjects_cieluv()              # converts from hexcodes to cieluv all subjects letters
+        behavior.dataframe_subjects_consistency()         # generates the dataframe for the consistency score all subjects all letters
+        behavior.dataframe_anova_consistency()            # generates the dataframe for the ANOVA in JASP
+        behavior.plot_anova_consistency()                 # plot ANOVA 2x2 (collapsed over groups)
+        
+        # -----------------------
+        # Stroop effect (cohort behavior)
+        # -----------------------
+        behavior.dataframe_subjects_stroop()              # all trials of the behavioral cohort in a single dataframe
+        behavior.dataframe_anova_stroop()                 # generates the dataframe for the ANOVA in JASP
+        behavior.plot_anova_stroop()                      # plot ANOVA 2x2 (collapsed over groups)
+        
+        # -----------------------
+        # Correlations between variables
+        # -----------------------
+        behavior.correlation_consistency_iconic_memory()  # test correlation in the letter conditions between consistency scores and iconic memory performance
+        behavior.correlate_variables()                    # relationship between color experience and cognitive measures

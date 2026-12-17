@@ -26,6 +26,7 @@ import ants
 from nilearn.image import resample_to_img
         
 from IPython import embed as shell # for Oly's debugging only
+from fsf_tools import write_higher_level_fsf # shared with letter_color_higher_level.py
 
 class first_level_class(object):
     def __init__(self, subject, analysis_dir, bids_dir, deriv_dir, mask_dir, template_dir, TR):        
@@ -729,10 +730,10 @@ class first_level_class(object):
         
         for session in ['ses-mri01','ses-mri02']:
         
-            for preprocessed_tag in ['space-MNI152NLin6Asym_res-2_desc-preproc_bold']: # 'space-T1w_desc-preproc_bold'
+            for preprocessed_tag in ['space-MNI152NLin6Asym_res-2']: # 'space-T1w_desc-preproc_bold'
                                 
-                feat_dir = os.path.join(self.first_level_dir, 'task-{}'.format(task), self.subject, '{}_{}_task-{}_2x2.feat'.format(self.subject, session, task)) #
-
+                feat_dir = os.path.join(self.first_level_dir, 'task-{}'.format(task), self.subject, '{}_{}_task-{}_{}_2x2.feat'.format(self.subject, session, task, preprocessed_tag)) #
+                
                 # create the reg directory in feat folder
                 reg_dir = os.path.join(feat_dir, 'reg')
                 if not os.path.isdir(reg_dir):
@@ -760,6 +761,61 @@ class first_level_class(object):
         print('success: rs_fsl_reg_workaround')
         
     
+    def motion_excluded(self, excluded=('sub-127',)):
+        """True if this participant is excluded from the fMRI group analyses.
+
+        Notes:
+            Fixed exclusions (excluded) and head-motion exclusions (exclude_subject in
+            higher_level/task-motion/head_motion_subjects.csv, from head_motion_summary()).
+            Same rule as higher_level_class.get_mri_sample().
+        """
+        if self.subject in excluded:
+            return True
+        df = pd.read_csv(os.path.join(self.deriv_dir, 'higher_level', 'task-motion', 'head_motion_subjects.csv'))
+        row = df[df['subject'] == self.subject]
+        return bool(row['exclude_subject'].iloc[0]) if len(row) else True
+
+
+    def rsa_2x2_second_level_fsf(self, task='rsa'):
+        """Level 2 (per participant, fixed effects): combine the two sessions of the 2x2 first level.
+
+        Notes:
+            Moved from letter_color_higher_level.py (was rsa_2x2_level2_fsf()).
+            Skips participants excluded from the fMRI analyses (motion_excluded()).
+            Inputs: ses-mri01 and ses-mri02 first-level FEAT directories (all 10 copes).
+            Contrasts: 1 ses-mri01, 2 ses-mri02, 3 mean, 4 post>pre.
+            Output: first_level/task-rsa/sub-xxx/sub-xxx_task-rsa_space-MNI152NLin6Asym_res-2_2x2_sessions.gfeat
+                    (copeK.feat = first-level contrast K, each with the 4 contrasts above)
+            Requires the reg workaround in the first-level FEAT directories (rsa_fsl_reg_workaround()).
+            The feat command is added to this participant's job file (analysis/jobs/job_first_level_sub-xxx.sh).
+        """
+        if self.motion_excluded():
+            print('{}: excluded from fMRI analyses, no 2x2 second level'.format(self.subject))
+            return
+
+        preprocessed_tag = 'space-MNI152NLin6Asym_res-2'
+        subj_dir = os.path.join(self.first_level_dir, 'task-{}'.format(task), self.subject)
+        inputs = [os.path.join(subj_dir, '{}_{}_task-{}_{}_2x2.feat'.format(self.subject, ses, task, preprocessed_tag))
+                  for ses in ['ses-mri01', 'ses-mri02']]
+
+        # registration workaround must be in place
+        missing_reg = [path for path in inputs if not os.path.isdir(os.path.join(path, 'reg'))]
+        if missing_reg:
+            print('WARNING {}: no reg folder (run rsa_fsl_reg_workaround() first): {}'.format(self.subject, missing_reg))
+
+        fsf_path = os.path.join(subj_dir, '{}_task-{}_{}_2x2_sessions.fsf'.format(self.subject, task, preprocessed_tag))
+        output_dir = os.path.join(subj_dir, '{}_task-{}_{}_2x2_sessions'.format(self.subject, task, preprocessed_tag))
+        contrasts = [('ses-mri01', [1, 0]), ('ses-mri02', [0, 1]), ('mean', [0.5, 0.5]), ('post>pre', [-1, 1])]
+
+        write_higher_level_fsf(fsf_path, output_dir, inputs,
+                               ev_names=['ses-mri01', 'ses-mri02'], ev_values=[[1, 0], [0, 1]],
+                               contrasts=contrasts, mixed_yn=3, ncopeinputs=10)
+
+        with open(self.first_level_job_path, 'a') as job:  # append, not write
+            job.write('feat {}\n\n'.format(fsf_path))
+        print('success: rsa_2x2_second_level_fsf {}'.format(fsf_path))
+
+
     def rsa_dcm_split_nifti(self, task='rsa', rm_original=False):
         """Split the concatenated four runs of the RSA task into single images for SPM (DCM analysis) and unzip compressed niftis then delete original EPI (memory).
         
@@ -1007,6 +1063,8 @@ class first_level_class(object):
         
         Notes:
             GLM timing files for ABAB blocked design (localizers)
+            Only sessions in which this localizer passed the motion criteria (get_usable_localizer_sessions(task)).
+            Exactly one events file per session is required; otherwise that session is skipped with a warning.
         """
         STIM_DUR = 0.75 # stimulus duration seconds
         
@@ -1021,13 +1079,15 @@ class first_level_class(object):
             # timing files directory
             timing_files_dir = os.path.join(self.first_level_dir, 'task-{}'.format(task), self.subject, '{}_task-{}_timing_files'.format(self.subject, task))
             
-            for session in self.get_usable_localizer_sessions('colors'): # gives sessions
-                for this_file in os.listdir(os.path.join(self.bids_dir, self.subject, session, 'func')):
-                    if ('task-{}loc'.format(task) in this_file) and ('events' in this_file):
-                        print(this_file)
-                        print(session)
-                        events = pd.read_csv(os.path.join(self.bids_dir, self.subject, session, 'func', this_file), sep='\t')
-                            
+            for session in self.get_usable_localizer_sessions(task): # usable sessions of THIS localizer
+                func_dir = os.path.join(self.bids_dir, self.subject, session, 'func')
+                events_files = [f for f in os.listdir(func_dir) if ('task-{}loc'.format(task) in f) and ('events' in f)]
+                if len(events_files) != 1:
+                    print('WARNING {} {} {}: {} events files found, no timing files written'.format(self.subject, task, session, len(events_files)))
+                    continue
+                print(session, events_files[0])
+                events = pd.read_csv(os.path.join(func_dir, events_files[0]), sep='\t')
+
                 # generate 3 column files for each of the conditions of interest
                 for cond in conditions[t]: # contrast conditions
                 
@@ -1066,36 +1126,36 @@ class first_level_class(object):
                     template_filename = os.path.join(self.template_dir, 'task-{}_first_level_template.fsf'.format(task))
     
                     markers = [
-                        '[$OUTPUT_PATH]', 
-                        '[$NR_TRS]', 
-                        '[$INPUT_FILENAME]', 
-                        '[$NUISANCE]', 
+                        '[$OUTPUT_PATH]',
+                        '[$NR_TRS]',
+                        '[$INPUT_FILENAME]',
+                        '[$NUISANCE]',
                         '[$EV1_FILENAME]',
-                        '[$EV2_FILENAME]', 
+                        '[$EV2_FILENAME]',
                         '[$NR_VOXELS]'
                     ]
-        
+
                     FSF_filename = os.path.join(self.first_level_dir, 'task-{}'.format(task), self.subject, '{}_{}_task-{}_{}.fsf'.format(self.subject, session, task, preprocessed_tag)) # save fsf
-                    output_path = os.path.join(self.first_level_dir, 'task-{}'.format(task), self.subject, '{}_{}_task-{}_{}'.format(self.subject, session, task, preprocessed_tag)) 
-        
+                    output_path = os.path.join(self.first_level_dir, 'task-{}'.format(task), self.subject, '{}_{}_task-{}_{}'.format(self.subject, session, task, preprocessed_tag))
+
                     BOLD = os.path.join(self.first_level_dir, 'task-{}'.format(task), self.subject, '{}_{}_task-{}_{}_brain.nii.gz'.format(self.subject, session, task, preprocessed_tag))
-                
+
                     # calculate size of input data
                     try:
-                        nii = nib.load(BOLD).get_fdata() # only do once 
+                        nii = nib.load(BOLD).get_fdata() # only do once
                         nr_trs = str(nii.shape[-1])
                         nr_voxels = str(nii.size)
                     except: # skip subject who is missing localizers in one session
                         break
-        
+
                     # motion parameters and columns for each session's mean
                     nuisance_regressors = os.path.join(self.first_level_dir, 'task-{}'.format(task), self.subject, '{}_{}_task-{}_nuisance_regressors.txt'.format(self.subject, session, task))
-        
+
                     # timing files for each EV
                     timing_files_dir = os.path.join(self.first_level_dir, 'task-{}'.format(task), self.subject, '{}_task-{}_timing_files'.format(self.subject, task))
                     EV1_path = os.path.join(timing_files_dir, '{}_{}_task-{}_{}.txt'.format(self.subject, session, task, conditions[t][0]))
                     EV2_path = os.path.join(timing_files_dir, '{}_{}_task-{}_{}.txt'.format(self.subject, session, task, conditions[t][1]))
-                
+
                     # replacements
                     replacements = [ # needs to match order of 'markers'
                         output_path,
@@ -1179,12 +1239,29 @@ class first_level_class(object):
         
         Notes:
             Run the actual FSF from the command line: feat task-colors_sub-01.fsf
+            Skipped if the participant is excluded from the fMRI analyses (motion_excluded()),
+            if fewer than 2 sessions of this localizer are usable (ROI then comes from the single
+            usable session, see get_localizer_zstat()), or if a first-level FEAT has not finished
+            (stats/cope1.nii.gz missing).
         """
         localizers = ['letters', 'colors']
+        tag = 'space-MNI152NLin6Asym_res-2_desc-preproc_bold'
+
+        if self.motion_excluded():
+            print('{}: excluded from fMRI analyses, no localizer second level'.format(self.subject))
+            return
         
         for t,task in enumerate(localizers):
             if len(self.get_usable_localizer_sessions(task)) < 2:
                 print('{} {}: fewer than 2 usable sessions, no second level (single-session ROI)'.format(self.subject, task))
+                continue
+
+            # both first-level FEATs must have finished
+            unfinished = [ses for ses in ['ses-mri01', 'ses-mri02'] if not os.path.isfile(os.path.join(
+                self.first_level_dir, 'task-{}'.format(task), self.subject,
+                '{}_{}_task-{}_{}.feat'.format(self.subject, ses, task, tag), 'stats', 'cope1.nii.gz'))]
+            if unfinished:
+                print('WARNING {} {}: first-level FEAT not finished in {}, no second level'.format(self.subject, task, unfinished))
                 continue
 
             for preprocessed_tag in ['space-MNI152NLin6Asym_res-2_desc-preproc_bold', ]: # 'space-T1w_desc-preproc_bold'
@@ -1291,99 +1368,6 @@ class first_level_class(object):
         print('success: transform_atlas_masks_to_mni_bold')
         
         
-    def define_group_level_rois(self,):
-        """Define the group-level ROIs based on the functional localizer higher-level analysis.
-
-        Notes:
-            Only need to run once, not for all subjects.
-            Delete old ROI images if you want to start over! The output is saved in the mask directory, also saves binary mask.
-            Uses _MNI152NlLin6Asym space anatomical images to be consistent with fmriprep output (run transform_mni_atlas_space.py).
-            
-            First, mask thresholded functional data with pre-defined anatomical regions of interest per localizer.
-            >> fslmaths thresh_zstat1.nii.gz -mas OFG_R_MNI152NlLin6Asym.nii.gz colors_OFG_R_MNI152NlLin6Asym.nii.gz
-            >> fslmaths thresh_zstat1.nii.gz -mas VOT_L_MNI152NlLin6Asym.nii.gz symbols_VOT_L_MNI152NlLin6Asym.nii.gz
-        
-            Second, get a contiguous cluster of significant voxels on thresholded zstat image, sorted by size
-            >> cluster -i thresh_zstat.nii.gz --oindex=clusters_index > cluster_report.txt
-            
-            Then, isolate the largest cluster (cluster index = 1 is the biggest)
-            >> fslmaths clusters_index -thr 1 -uthr 1 -bin top_cluster_mask
-        
-            Third, get exactly top N voxels within largest contiguous cluster. Mask the original zstat with that cluster.
-            >> fslmaths zstat1 -mas largest_cluster_mask zstat1_masked
-            
-            Then threshold by intensity to get top N voxels (find the Nth highest value first using fslstats).
-            >> fslmaths zstat1_masked -thr $THRESH -bin top_N_voxels_mask
-        """
-        
-        N = 500 # number of voxels
-        
-        # letter, colors
-        masks = ['VOT_L', 'OFG_R'] # make sure in same order as localizer loop
-        
-        gfeats = ['task-letters_symbols-letters' , 'task-colors'] # gfeat directory names (letters, colors)
-        for t,task in enumerate(['letters', 'colors']): # make sure in same order as anatomical mask
-            
-            output_img = os.path.join(self.mask_dir, 'anatomical', '{}_{}_MNI152NlLin6Asym_zstat.nii.gz'.format(task, masks[t]))
-            if not os.path.isfile(output_img):
-                
-                #### First, mask thresholded functional data with pre-defined anatomical regions of interest per localizer.
-                thresh_img = os.path.join(self.deriv_dir, 'higher_level', '{}.gfeat'.format(gfeats[t]), 'cope1.feat', 'thresh_zstat1.nii.gz')
-                anat_mask = os.path.join(self.mask_dir, 'anatomical', '{}_MNI152NlLin6Asym.nii.gz'.format(masks[t]))
-                cmd = 'fslmaths {} -mas {} {}'.format(thresh_img, anat_mask, output_img)
-                print(cmd)
-                results = subprocess.call(cmd, shell=True, bufsize=0)
-            
-                #### Second, get a contiguous cluster of significant voxels on thresholded zstat image, sorted by size
-                out_index =  os.path.join(self.mask_dir, 'anatomical', '{}_cluster_index.nii.gz'.format(task))
-                out_report = os.path.join(self.mask_dir, 'anatomical', '{}_cluster_report.txt'.format(task))
-                cmd = 'cluster -i {} -t 3.1 --oindex={} > {}'.format(output_img, out_index, out_report)
-                print(cmd)
-                results = subprocess.call(cmd, shell=True, bufsize=0)
-            
-                #### Then, isolate the largest cluster (cluster index = 1 is the biggest)
-                out_cluster_mask = os.path.join(self.mask_dir, 'anatomical', '{}_top_cluster_mask'.format(task))
-                cmd = 'fslmaths {} -thr 1 -uthr 1 -bin {}'.format(out_index, out_cluster_mask)
-                print(cmd)
-                results = subprocess.call(cmd, shell=True, bufsize=0)
-            
-                #### Third, get exactly top N voxels within largest contiguous cluster. Mask the original zstat with that cluster.
-                out_cluster_mask_zstat = os.path.join(self.mask_dir, 'anatomical', '{}_top_cluster_mask_zstat'.format(task))
-                cmd = 'fslmaths {} -mas {} {}'.format(thresh_img, out_cluster_mask, out_cluster_mask_zstat)
-                print(cmd)
-                results = subprocess.call(cmd, shell=True, bufsize=0)
-            
-                #### Then threshold by intensity to get top N voxels
-                ########## FINAL MASKS LOCALIZERS ##########
-                out_topN_mask = os.path.join(self.mask_dir, 'anatomical', '{}_{}_topN_MNI152NlLin6Asym'.format(task, masks[t]))
-                ############################################
-                # Get total voxels in Python
-                result = subprocess.run(
-                    'fslstats {} -V'.format(out_cluster_mask_zstat),
-                    shell=True, capture_output=True, text=True
-                )
-                total_voxels = int(result.stdout.strip().split()[0])
-
-                # Compute percentile in Python
-                percentile = (1 - N / total_voxels) * 100
-
-                # Get threshold value at that percentile
-                result = subprocess.run(
-                    'fslstats {} -P {}'.format(out_cluster_mask_zstat, percentile),
-                    shell=True, capture_output=True, text=True
-                )
-                thresh = float(result.stdout.strip())
-
-                # Apply threshold
-                cmd = 'fslmaths {} -thr {} -bin {}'.format(out_cluster_mask_zstat, thresh, out_topN_mask)
-                print(cmd)
-                subprocess.call(cmd, shell=True, bufsize=0)
-            else:
-                print("ROIs exist, skipping!! Delete if you want to overwrite them.")
-            
-        print('success: define_group_level_rois')       
-        
-
     def make_topN_rois(self, N=200):
         """Define participant-specific ROIs: the N voxels with the highest positive z
         from the localizer (fixed effects across sessions), within an anatomical mask.

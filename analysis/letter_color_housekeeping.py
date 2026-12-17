@@ -74,24 +74,47 @@ class housekeeping_class(object):
                 corrections and tsplot are not needed after estimation
             res4d is kept (needed for multivariate noise normalization, if used)
         """
+        
+        
         for session in ['ses-mri01', 'ses-mri02']:
-            feat_dir = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject,
-                '{}_{}_task-rsa_space-MNI152NLin6Asym_res-2_letters.feat'.format(self.subject, session))
-
-            patterns = [
-                # os.path.join(feat_dir, 'filtered_func_data.nii.gz'),
-                # os.path.join(feat_dir, 'stats', 'pe*.nii.gz'),          # all PEs, any number
-                # os.path.join(feat_dir, 'stats', 'corrections.nii.gz'),
-                # os.path.join(feat_dir, 'tsplot'),
+            ###################################
+            #### SINGLE FILE IN SUBJECT DIR
+            ###################################
+            
+            files = [
+                # '{}_{}_task-rsa_run-concat_space-MNI152NLin6Asym_res-2_desc-preproc_bold.nii.gz'.format(self.subject, session)
             ]
+            
+            for f in files:
 
-            for pattern in patterns:
-                for file_path in sorted(glob.glob(pattern)):
-                    cmd = 'rm -rf {}'.format(file_path)
-                    print(cmd)
-                    subprocess.call(cmd, shell=True, bufsize=0)
+                file_path = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject, f)
+                ###################
+                # send command to terminal
+                # rm file_path 
+                cmd = 'rm {}'.format(file_path)
+                print(cmd)
+                results = subprocess.call(cmd, shell=True, bufsize=0)
+            
+            ##########################
+            #### FILES IN FEAT DIR
+            ##########################
+            # feat_dir = os.path.join(self.deriv_dir, 'first_level', 'task-rsa', self.subject,
+            #     '{}_{}_task-rsa_space-MNI152NLin6Asym_res-2_letters.feat'.format(self.subject, session))
+            #
+            # patterns = [
+            #     # os.path.join(feat_dir, 'filtered_func_data.nii.gz'),
+            #     # os.path.join(feat_dir, 'stats', 'pe*.nii.gz'),          # all PEs, any number
+            #     # os.path.join(feat_dir, 'stats', 'corrections.nii.gz'),
+            #     # os.path.join(feat_dir, 'tsplot'),
+            # ]
+            #
+            # for pattern in patterns:
+            #     for file_path in sorted(glob.glob(pattern)):
+            #         cmd = 'rm -rf {}'.format(file_path)
+            #         print(cmd)
+            #         subprocess.call(cmd, shell=True, bufsize=0)
 
-        print('success: delete_rsa_files {})'.format(self.subject))
+        print('success: delete_rsa_files {}'.format(self.subject))
     
     
     def delete_rsa_directory(self):
