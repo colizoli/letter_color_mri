@@ -18,7 +18,7 @@ Python 3.9. FSL must be installed and on the path (it is called from the command
 | Behavioral | sub-3xx | sub-4xx | ses-01, ses-02 | consistency, iconic memory, choose pairs, Stroop, questionnaire |
 
 - The questionnaire (color experience) is only collected after training.
-- Stroop exists only in the behavioral cohort. In streams without Stroop data, the Stroop functions are skipped with a message.
+- Stroop exists only in the behavioral cohort. In selections without Stroop data, the Stroop functions are skipped with a message.
 - Participant list: `bids/participants_combined.csv` (columns include `participant_id`, `group`, `mri_cohort`). Open it in a text editor, not Excel, so leading zeros and string types are kept.
 - Word counts: `bids/phenotype/wordcounts.csv`.
 
@@ -31,77 +31,95 @@ Python 3.9. FSL must be installed and on the path (it is called from the command
 | `letter_color_housekeeping.py` | Renaming and moving raw files (run once). |
 | `letter_color_first_level.py` | Per-participant fMRI: concatenating runs, timing files, first-level FEATs, second-level FEATs (sessions per participant) for the RSA 2×2 and the localizers. |
 | `fsf_tools.py` | `write_higher_level_fsf()`: writes FSL higher-level `.fsf` files. Used by the first-level script (level 2) and the fMRI group script (level 3). |
-| `letter_color_common.py` | Shared by all analyses: paths, analysis streams (`STREAMS`), participant selection, session folders, logfiles, trained letter–color pairs, `get_mri_sample()`. |
+| `letter_color_common.py` | Shared by both group-level modules: streams and participant selections (`STREAMS`), `select_subjects()`, output paths and `get_mri_sample()` (the final fMRI sample). |
 | `letter_color_fmri_group.py` | fMRI group level (`fmri_group_class`): head motion summary, level-3 FEATs (2×2), group localizer ROIs, voxel extraction for the RSA/decoding analyses. |
-| `letter_color_behavior.py` | Behavioral analyses (`behavior_class`): questionnaire, choose pairs, iconic memory, consistency, trained-color matching, Stroop, correlations, median splits. |
+| `letter_color_behavior.py` | Behavioral analyses (`behavior_class`): logfiles and trained letter–color pairs; questionnaire, choose pairs, iconic memory, consistency, trained-color matching, Stroop, correlations, median splits. |
 | `run_first_level.py` | Runs housekeeping, the head motion summary and the per-participant fMRI analyses. |
-| `run_paper1_fmri.py` | Runs the fMRI group level and the behavioral analyses of the fMRI sample. |
-| `run_paper2_memory.py` | Runs the behavioral analyses per analysis stream. |
+| `run_paper1_fmri.py` | Runs the fMRI group level and the behavioral analyses of the fMRI sample (stream `fmri`), once per participant selection. |
+| `run_paper2_memory.py` | Runs the behavioral analyses for paper 2 (stream `memory`), once per participant selection. |
 
 Each run script has ON/OFF switches at the top (`run_housekeeping`, `run_head_motion`, `run_first_level`, `run_fmri_group`, `run_behavior`). Individual functions are switched on or off by commenting lines in or out.
 
 ---
 
-## Output folders
+## Streams and output folders
 
-All under `derivatives/`:
+Outputs are organized by paper: one **stream** per paper, and within each stream one **selection** of participants per subfolder. Streams and selections are defined in `STREAMS` in `letter_color_common.py`.
+
+| Stream | Selection | Participants | Used for |
+|---|---|---|---|
+| `fmri` (paper 1) | `all` | fMRI sample: MRI cohort minus sub-127 and head-motion exclusions | main analysis |
+| | `words_50k` | fMRI sample, excluding participants who read < 50,000 words | reading check |
+| | `words_75k` | fMRI sample, excluding participants who read < 75,000 words | reading check |
+| `memory` (paper 2) | `all` | everyone (both cohorts) | main analysis |
+| | `cohort_mri` | MRI cohort only (no Stroop) | cohort check |
+| | `cohort_behav` | behavioral cohort only | cohort check |
+| | `words_50k` | excluding participants who read < 50,000 words | reading check |
+| | `words_75k` | excluding participants who read < 75,000 words | reading check |
+
+In paper 1, every selection stays within the fMRI sample, so the behavioral data of paper 1 only include participants who passed head motion.
 
 ```
 derivatives/
 ├── fmriprep/                       preprocessed data (input)
 ├── first_level/                    per-participant FEATs (level 1 and level 2)
 └── higher_level/
-    ├── fmri/                       paper 1, fMRI group level
-    │   ├── task-motion/            head_motion_runs.csv, head_motion_subjects.csv
-    │   ├── task-rsa_2x2/           level-3 .gfeat folders
-    │   ├── task-letters_symbols-letters.gfeat   group localizer (letters)
-    │   ├── task-colors.gfeat                    group localizer (colors)
-    │   ├── machine_learning/       extracted voxels for decoding
-    │   └── extract_voxels_rsa_letters_*.csv
-    └── behavior/
-        └── stream-<name>/          one folder per analysis stream
-            ├── included_participants.csv
-            ├── task-questionnaires/
-            ├── task-choose_pairs/
-            ├── task-iconic_memory/
-            ├── task-consistency/
-            ├── task-stroop/
-            └── figures/
+    ├── fmri/                       PAPER 1
+    │   ├── task-motion/            shared: head_motion_runs.csv, head_motion_subjects.csv (defines the fMRI sample)
+    │   ├── task-letters_symbols-letters.gfeat   shared: group localizer (letters, full fMRI sample)
+    │   ├── task-colors.gfeat                    shared: group localizer (colors, full fMRI sample)
+    │   ├── machine_learning/       shared: per-participant voxel data
+    │   ├── all/                    main analysis
+    │   │   ├── included_participants.csv
+    │   │   ├── task-rsa_2x2/       level-3 .gfeat folders
+    │   │   ├── extract_voxels_rsa_letters_*.csv
+    │   │   ├── task-questionnaires/    behavior of this selection
+    │   │   ├── task-choose_pairs/
+    │   │   ├── task-iconic_memory/
+    │   │   ├── task-consistency/
+    │   │   └── figures/
+    │   ├── words_50k/              same layout as all/
+    │   └── words_75k/
+    └── memory/                     PAPER 2
+        ├── all/                    main analysis
+        │   ├── included_participants.csv
+        │   ├── task-questionnaires/
+        │   ├── task-choose_pairs/
+        │   ├── task-iconic_memory/
+        │   ├── task-consistency/
+        │   ├── task-stroop/
+        │   └── figures/
+        ├── cohort_mri/             same layout as all/
+        ├── cohort_behav/
+        ├── words_50k/
+        └── words_75k/
 ```
 
-Job scripts for the cluster are written to `<analysis_dir>/jobs/`.
+The group localizer FEATs and ROIs are defined once on the full fMRI sample and used by all selections, so the ROIs are independent of the selection.
 
----
-
-## Analysis streams (behavior)
-
-The behavioral analyses run with the same code on different participant selections. Streams are defined in `STREAMS` in `letter_color_common.py`:
-
-| Stream | Selection | Used for |
-|---|---|---|
-| `all` | everyone (both cohorts) | paper 2, main analysis |
-| `mri` | MRI cohort only | paper 2, cohort check |
-| `behav` | behavioral cohort only | paper 2, cohort check |
-| `words50k` | excludes participants who read < 50,000 words | robustness check |
-| `words75k` | excludes participants who read < 75,000 words | robustness check |
-| `fmri` | MRI cohort minus sub-127 and head-motion exclusions | paper 1 (same participants as the fMRI analyses) |
-
-Filters can be combined (e.g., `{'min_words': 50000, 'cohort': '0'}`); add a new entry to `STREAMS` to make a new stream.
+Job scripts for the cluster are written to `<analysis_dir>/jobs/` (level 3: `job_rsa_2x2_level3_<selection>.sh`).
 
 Rules:
 
 - With a word-count threshold, only the low readers themselves are excluded; their yoked partners stay in.
 - Participants without a word count are kept (`no word count (kept)`).
 - Each stream writes `included_participants.csv` with the reason for every exclusion (`read fewer than X words`, `other cohort`, `not in fMRI sample`).
-- The `fmri` stream needs `higher_level/fmri/task-motion/head_motion_subjects.csv` (`run_head_motion` in `run_first_level.py`).
-- FDR corrections (e.g., in `correlate_variables()`) are applied within each stream.
+- All `fmri` selections need `higher_level/fmri/task-motion/head_motion_subjects.csv` (`run_head_motion` in `run_first_level.py`).
+- The `fmri` selections and `memory/cohort_mri/` have no `task-stroop/` folder (MRI cohort only); the Stroop functions are skipped there.
+- FDR corrections (e.g., in `correlate_variables()`) are applied within each selection.
+- Selection keys can be combined to make a new selection, e.g. `'cohort_mri_words_50k': {'cohort': '1', 'min_words': 50000}` in `STREAMS['memory']`.
 
 Usage:
 
 ```python
-behavior = letter_color_behavior.behavior_class(subjects=participants, ..., stream='mri')
+# paper 1
+fmri_group = letter_color_fmri_group.fmri_group_class(subjects=participants, analysis_dir=analysis_dir, bids_dir=bids_dir, deriv_dir=deriv_dir, mask_dir=mask_dir, selection='words_50k')
+behavior = letter_color_behavior.behavior_class(subjects=participants, bids_dir=bids_dir, deriv_dir=deriv_dir, stream='fmri', selection='words_50k')
+# paper 2
+behavior = letter_color_behavior.behavior_class(subjects=participants, bids_dir=bids_dir, deriv_dir=deriv_dir, stream='memory', selection='cohort_mri')
 ```
 
+---
 ---
 
 ## Order of running
@@ -115,19 +133,25 @@ behavior = letter_color_behavior.behavior_class(subjects=participants, ..., stre
 
 ### 2. Paper 1 (`run_paper1_fmri.py`)
 
-Requires the head motion output from `run_first_level.py`.
+Requires the head motion output from `run_first_level.py`. Set `selections` (default `['all', 'words_50k', 'words_75k']`).
+
+Shared by all selections (`run_fmri_shared`, run once on the full fMRI sample):
 
 1. Group localizer FEATs, output to `higher_level/fmri/` named `task-letters_symbols-letters.gfeat` and `task-colors.gfeat`.
-2. `define_group_level_rois()`: group-level ROIs from the localizer thresholded z-maps (run once).
-3. `rsa_2x2_level3_fsf()`: level-3 group effects, with and without the word-count covariate.
-4. Voxel extraction: `extract_voxels_rsa_letters()`, `extract_whole_brain_rsa_letters()`, `add_letter_conditions_whole_brain_rsa_letters()`.
-5. Behavior of the fMRI sample (`run_behavior = True`, stream `fmri`): questionnaire, choose pairs and the learning check (consistency, trained-color matching).
+2. `define_group_level_rois()`: group-level ROIs from the localizer thresholded z-maps.
+3. Per-participant voxel data: `extract_whole_brain_rsa_letters()`, `add_letter_conditions_whole_brain_rsa_letters()`.
+
+Per selection (`run_fmri_group`, `run_behavior`):
+
+4. `rsa_2x2_level3_fsf()`: level-3 group effects, with and without the word-count covariate (word count demeaned within the selection).
+5. `extract_voxels_rsa_letters()`: ROI data of the selection.
+6. Behavior of the selection: questionnaire, choose pairs and the learning check (consistency, trained-color matching).
 
 ### 3. Paper 2 (`run_paper2_memory.py`)
 
-Set `behavioral_streams` (default `['all', 'mri', 'behav']`). For each stream, the script runs:
+Set `selections` (default: all five). For each selection, the script runs:
 
-1. `behav_missing_files()`; `word_counts_exclusion()` (stream `all` only).
+1. `behav_missing_files()`; `word_counts_exclusion()` (selection `all` only).
 2. Questionnaire: `dataframe_qualia()`, `plot_qualia()`, `inspect_new_negative_items()`, `vividness_reading()`.
 3. Choose pairs: `dataframe_choose_pairs()`, `similarity_yoked_choose_pairs()`, `plot_choose_pairs()`, `yoked_preference_distance()`.
 4. Iconic memory and consistency (CIELUV), including `consistency_trained_match()`.
@@ -135,7 +159,7 @@ Set `behavioral_streams` (default `['all', 'mri', 'behav']`). For each stream, t
 6. Stroop (skipped if no Stroop data in the stream).
 7. Individual differences: `correlate_variables()`, `split_by_qualia()`.
 
-Within a stream, functions depend on earlier outputs (e.g., `correlate_variables()` needs the questionnaire, consistency, iconic memory, Stroop and trained-match files), so keep this order.
+Within a selection, functions depend on earlier outputs (e.g., `correlate_variables()` needs the questionnaire, consistency, iconic memory, Stroop and trained-match files), so keep this order.
 
 ---
 

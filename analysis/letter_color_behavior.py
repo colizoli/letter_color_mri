@@ -8,20 +8,16 @@ Python version 3.9
 
 Behavioral analyses (papers 1 and 2): questionnaire (color experience), choose pairs, iconic memory, consistency,
 trained-color matching, Stroop, correlations and individual differences.
-Participant selection and output folder are set by the analysis stream (STREAMS in letter_color_common.py).
-Outputs in derivatives/higher_level/behavior/stream-<name>/.
+Participants and output folder are set by the stream ('fmri' = paper 1, 'memory' = paper 2) and the participant
+selection within it (STREAMS in letter_color_common.py). Outputs in derivatives/higher_level/<stream>/<selection>/.
 """
 
-import os, subprocess, sys, glob
-import shutil as sh
+import os, glob
 import pandas as pd
 import numpy as np
-import scipy as sp
 from scipy import stats
-import nibabel as nib
 import itertools
 from skimage.color import rgb2luv
-import ast
 import matplotlib
 import matplotlib.pyplot as plt
 import seaborn as sns
@@ -30,19 +26,146 @@ import statsmodels.formula.api as smf
 from IPython import embed as shell # for Oly's debugging only
 from letter_color_common import common_class, STREAMS
 
+matplotlib.rcParams['pdf.fonttype'] = 42
+matplotlib.rcParams['ps.fonttype'] = 42
+sns.set(style='ticks', font='Arial', font_scale=1, rc={
+    'axes.linewidth': 1,
+    'axes.labelsize': 7,
+    'axes.titlesize': 7,
+    'xtick.labelsize': 7,
+    'ytick.labelsize': 7,
+    'legend.fontsize': 7,
+    'xtick.major.width': 1,
+    'ytick.major.width': 1,
+    'text.color': 'Black',
+    'axes.labelcolor':'Black',
+    'xtick.color':'Black',
+    'ytick.color':'Black',} )
+sns.plotting_context()
+
 
 class behavior_class(common_class):
-    def __init__(self, subjects, analysis_dir, bids_dir, deriv_dir, mask_dir, template_dir, TR, stream='all'):
-        super().__init__(subjects, analysis_dir, bids_dir, deriv_dir, mask_dir, template_dir, TR)
-        if stream not in STREAMS:
-            raise ValueError('Unknown stream {}; choose from {}'.format(stream, list(STREAMS)))
-        self.stream = stream
-        # separate output folder per stream
-        self.behav_dir = os.path.join(self.behavior_dir, 'stream-{}'.format(stream))
-        for sub_dir in ['', 'task-questionnaires', 'task-iconic_memory', 'task-consistency', 'task-choose_pairs', 'task-stroop', 'figures']:
+    def __init__(self, subjects, bids_dir, deriv_dir, stream='memory', selection='all'):
+        """stream: 'fmri' (paper 1) or 'memory' (paper 2); selection: participant selection within the stream
+            (STREAMS in letter_color_common.py). Outputs in higher_level/<stream>/<selection>/.
+        """
+        super().__init__(subjects, bids_dir, deriv_dir, stream, selection)
+
+        # group per subject number (logfiles store subject as a number without 'sub-')
+        self.group_map = dict(zip(self.subjects_all['participant_id'].str.replace('sub-', '').astype(int), self.subjects_all['group']))
+
+        # Letter sets, from experiment/general_parameters.py
+        self.letter_sets_lower = [
+            ['b','c','d','e','g','n','o','p','q','r','w','x','y'], # 0 False 
+            ['a','f','h','i','j','k','l','m','s','t','u','v','z']  # 1 True 
+        ]
+
+        if self.subjects is None:
+            raise FileNotFoundError('Stream {} needs the head motion summary first (run_head_motion in run_first_level.py)'.format(self.stream))
+        self.behav_dir = self.out_dir
+        sub_dirs = ['task-questionnaires', 'task-iconic_memory', 'task-consistency', 'task-choose_pairs', 'figures']
+        if STREAMS[stream][selection].get('cohort') != '1':
+            sub_dirs.append('task-stroop')   # no Stroop task in the MRI cohort
+        for sub_dir in sub_dirs:
             os.makedirs(os.path.join(self.behav_dir, sub_dir), exist_ok=True)
         self.figure_dir = os.path.join(self.behav_dir, 'figures')
-        self.subjects = self.select_subjects(**STREAMS[stream])
+
+
+    def sessions_for(self, subject):
+        '''Session folder names of a participant: ses-mri01/ses-mri02 (MRI cohort) or ses-01/ses-02 (behavioral cohort).
+
+        Notes:
+            Decided by which folders exist in bids_dir/sub-xxx, not by mri_cohort, so participants
+            excluded from the MRI analyses (e.g. head motion) are still found.
+
+        Args:
+            subject (str): participant_id, e.g. 'sub-102'
+        '''
+        if os.path.isdir(os.path.join(self.bids_dir, subject, 'ses-mri01')):
+            return ['ses-mri01', 'ses-mri02']
+        return ['ses-01', 'ses-02']
+
+
+    def colors_file(self, subject):
+        '''Path of a preferred participant's chosen letter-color pairs (sub-xxx_colors*.tsv, first session behav folder), or None.'''
+        return self.behav_logfile(subject, self.sessions_for(subject)[0], '{}_colors'.format(subject))
+
+
+    def prefs_file(self, subject):
+        '''Path of a yoked participant's preference file (sub-xxx_prefs*.tsv, first session behav folder), or None.'''
+        return self.behav_logfile(subject, self.sessions_for(subject)[0], '{}_prefs'.format(subject))
+
+
+    def trained_colors(self, subject):
+        '''Letter-color pairs a participant was trained with, or None if no file is found.
+
+        Notes:
+            Preferred group: their own colors file (the pairs they chose), first session behav folder.
+            Yoked group: the colors file of their yoked partner (column subject_yoked in the prefs file),
+                in the partner's first session behav folder. If the partner's folder has no colors file,
+                the yoked participant's own first session behav folder is searched for a colors file named
+                with either their own or their partner's subject number.
+        '''
+        def read_colors(folder_subject, file_subjects):
+            # colors file in folder_subject's first session behav folder, named with one of file_subjects
+            behav_dir = os.path.join(self.bids_dir, folder_subject, self.sessions_for(folder_subject)[0], 'behav')
+            files = sorted(set(sum([glob.glob(os.path.join(behav_dir, '{}_colors*.tsv'.format(f))) for f in file_subjects], [])))
+            if len(files) != 1:
+                return None
+            df = pd.read_csv(files[0], sep='\t')
+            return df.loc[:, ~df.columns.str.contains('^Unnamed')]
+
+        if self.group_map[int(subject.replace('sub-', ''))] == 'preferred':
+            colors = read_colors(subject, [subject])
+            if colors is None:
+                print('No colors file found: {}'.format(subject))
+            return colors
+
+        # yoked: partner's colors file in the partner's folder, otherwise in the participant's own folder
+        prefs = self.prefs_file(subject)
+        if prefs is None:
+            print('No trained letter-color pairs found: {} (no prefs file)'.format(subject))
+            return None
+        partner = 'sub-{}'.format(int(pd.read_csv(prefs, sep='\t')['subject_yoked'].iloc[0]))
+        colors = read_colors(partner, [partner]) if os.path.isdir(os.path.join(self.bids_dir, partner)) else None
+        if colors is None:
+            colors = read_colors(subject, [subject, partner])
+            if colors is not None:
+                print('{}: colors file of partner {} taken from own folder'.format(subject, partner))
+        if colors is None:
+            print('No trained letter-color pairs found: {} (partner {})'.format(subject, partner))
+        return colors
+
+
+    def fix_subject_number(self, this_df, subject, path):
+        '''Set the subject column of a logfile to the number in the folder name (sub-136 -> 136).
+
+        Notes:
+            Some logfiles contain a wrong subject number (e.g. 36 instead of 136).
+            A warning is printed when the logfile's number differs from the folder name.
+        '''
+        number = int(subject.replace('sub-', ''))
+        in_file = pd.to_numeric(this_df['subject'], errors='coerce').dropna().astype(int).unique()
+        if len(in_file) and (len(in_file) > 1 or in_file[0] != number):
+            print('WARNING subject number in logfile {} is {}, set to {}'.format(os.path.basename(path), in_file.tolist(), number))
+        this_df['subject'] = number
+        return this_df
+
+
+    def behav_logfile(self, subject, session, pattern):
+        '''Return the path of the behavioral logfile containing pattern, or None if not exactly one file is found.
+
+        Args:
+            subject (str): participant_id, e.g. 'sub-102'
+            session (str): 'ses-mri01'/'ses-mri02' (MRI cohort) or 'ses-01'/'ses-02' (behavioral cohort)
+            pattern (str): part of the file name, e.g. 'task-iconic_behav'
+        '''
+        behav_dir = os.path.join(self.bids_dir, subject, session, 'behav')
+        files = sorted(glob.glob(os.path.join(behav_dir, '*{}*'.format(pattern))))
+        if len(files) != 1:
+            print('Error check {} logfiles: {} {} ({} files found)'.format(pattern, subject, session, len(files)))
+            return None
+        return files[0]
 
 
     def behav_missing_files(self, tasks={'iconic_memory': 'task-iconic_behav', 'stroop': 'stroop', 'consistency': 'task-consistency'}):
@@ -50,7 +173,7 @@ class behavior_class(common_class):
 
         Notes:
             Number of matching files per participant x session x task (should be 1).
-            Saves stream-<name>/task-questionnaires/behav_logfiles_overview.csv (one row per participant)
+            Saves <behav_dir>/task-questionnaires/behav_logfiles_overview.csv (one row per participant)
             and prints the participants with a missing or duplicate file.
         '''
         rows = []
@@ -83,7 +206,7 @@ class behavior_class(common_class):
             Reading amount is used as a covariate for training effects, not for exclusion.
             Adds columns meets_100k, meets_75k, meets_50k, meets_25k (missing word count -> empty).
             Saves figure: figures/word_counts_boxplot.pdf
-            Saves table:  stream-<name>/task-questionnaires/word_counts_thresholds.csv
+            Saves table:  <behav_dir>/task-questionnaires/word_counts_thresholds.csv
         '''
         wc = pd.read_csv(os.path.join(self.bids_dir, 'phenotype', 'wordcounts.csv'), thousands=',')
         wc[count_col] = pd.to_numeric(wc[count_col].astype(str).str.replace(r'[,\s]', '', regex=True), errors='coerce')
@@ -201,7 +324,7 @@ class behavior_class(common_class):
             new_negative = mean of the 6 exploratory negatively-worded items (1-5; high = no color experience)
             vividness = mean of all 18 items, negative items reversed (1-5; high = vivid color experience)
             Participants without responses (sub-127) get NaN.
-            Output: stream-<name>/task-questionnaires/participants_qualia.csv
+            Output: <behav_dir>/task-questionnaires/participants_qualia.csv
         '''
         DF = self.load_color_experience()
 
@@ -290,7 +413,7 @@ class behavior_class(common_class):
             words = word count in 1000s, mean-centered; group effect-coded (preferred = +0.5, yoked = -0.5),
             mri_cohort effect-coded (MRI = +0.5, behavioral = -0.5), so main effects are at the average.
             Also: Welch t-test of vividness between groups, Spearman correlations per group.
-            Outputs in stream-<name>/task-questionnaires/:
+            Outputs in <behav_dir>/task-questionnaires/:
                 vividness_reading_regression.csv (coefficients of both models)
                 vividness_reading_correlations.csv
             Figure: figures/vividness_reading.pdf
@@ -386,7 +509,7 @@ class behavior_class(common_class):
             Internal consistency (Cronbach's alpha) of each scale, and how the negative items relate
             to the associator and projector items. If they measure the absence of color experience,
             they should correlate negatively with both.
-            Outputs in stream-<name>/task-questionnaires/:
+            Outputs in <behav_dir>/task-questionnaires/:
                 qualia_scale_reliability.csv (alpha per scale)
                 qualia_item_correlations.csv (each item vs. scale means)
             Figure: figures/qualia_new_negative_items.pdf
@@ -543,7 +666,7 @@ class behavior_class(common_class):
                 non-partners = mean matches with all other preferred participants trained on the same letter set
                 permutation = partners reassigned at random within letter set (n_perm times)
             Pairs whose partner is missing or has a different letter set are listed and skipped.
-            Outputs in stream-<name>/task-choose_pairs/:
+            Outputs in <behav_dir>/task-choose_pairs/:
                 task-choose_pairs_yoked_similarity.csv (one row per yoked participant)
                 task-choose_pairs_yoked_similarity_stats.csv (tests)
             Figure: figures/choose_pairs_yoked_similarity.pdf
@@ -798,7 +921,7 @@ class behavior_class(common_class):
         
         Notes:
         ------
-            Saves as large CSV file in stream-<name>/iconic_memory directory
+            Saves as large CSV file in <behav_dir>/iconic_memory directory
             Counts missing, then drops missings trials
             Adds column for group membership
             The trained column is recomputed from the participant's trained letters (colors file; partner's for yoked),
@@ -898,8 +1021,8 @@ class behavior_class(common_class):
         fig = plt.figure(figsize=(2,2))
         ax = fig.add_subplot(111)
                 
-        rects1 = ax.bar(x - width/2, untrained_means, yerr=untrained_sems, width=width, label='Untrained', color='black', alpha=0.3, edgecolor=None, linewidth=0)
-        rects2 = ax.bar(x + width/2, trained_means, yerr=trained_sems, width=width, label='Trained', color='black', alpha=0.6, edgecolor=None, linewidth=0)
+        ax.bar(x - width/2, untrained_means, yerr=untrained_sems, width=width, label='Untrained', color='black', alpha=0.3, edgecolor=None, linewidth=0)
+        ax.bar(x + width/2, trained_means, yerr=trained_sems, width=width, label='Trained', color='black', alpha=0.6, edgecolor=None, linewidth=0)
         # chance level
         # ax.axhline(0.125, lw=1, alpha=0.3, color = 'k') # Add horizontal line at t=0
         # Add some text for labels, title and custom x-axis tick labels, etc.
@@ -925,7 +1048,7 @@ class behavior_class(common_class):
             RGB values are always read from the rgb column, e.g. '(0, 225, 225)' or '(255.99609375, 128.5, 0.0)'
             (the r, g, b columns are missing in some logfiles). Values are capped at 0-255.
             Letters without a color choice (empty rgb) are dropped.
-            Converts RGB to CIELUV space (save as separate data frame in stream-<name>/consistency directory)
+            Converts RGB to CIELUV space (save as separate data frame in <behav_dir>/consistency directory)
         ''' 
         dfout = pd.DataFrame() 
         for subject in self.subjects['participant_id']:
@@ -977,7 +1100,7 @@ class behavior_class(common_class):
         
         Notes:
         ------
-            Save dataframe stream-<name>/consistency directory)
+            Save dataframe <behav_dir>/consistency directory)
             Adds column for group membership
         ''' 
 
@@ -1067,8 +1190,8 @@ class behavior_class(common_class):
         fig = plt.figure(figsize=(2,2))
         ax = fig.add_subplot(111)
         
-        rects1 = ax.bar(x - width/2, untrained_means, yerr=untrained_sems, width=width, label='Untrained',color='black',alpha=0.3,edgecolor=None,linewidth=0)
-        rects2 = ax.bar(x + width/2, trained_means, yerr=trained_sems, width=width, label='Trained',color='black',alpha=0.6,edgecolor=None,linewidth=0)
+        ax.bar(x - width/2, untrained_means, yerr=untrained_sems, width=width, label='Untrained',color='black',alpha=0.3,edgecolor=None,linewidth=0)
+        ax.bar(x + width/2, trained_means, yerr=trained_sems, width=width, label='Trained',color='black',alpha=0.6,edgecolor=None,linewidth=0)
 
         # Add some text for labels, title and custom x-axis tick labels, etc.
         # ax.set_ylim([0.3,0.5])
@@ -1210,7 +1333,7 @@ class behavior_class(common_class):
         ------
             Only participants with both sessions (trained and untrained) in both tasks are included.
             Follow-up tests (pre vs. post, cross-session, change scores, group) in correlation_consistency_iconic_memory_stats().
-            Saves the included and excluded participants (with reason) in stream-<name>/task-consistency/:
+            Saves the included and excluded participants (with reason) in <behav_dir>/task-consistency/:
                 correlation_consistency_iconic_memory_sample.csv
                 correlation_consistency_iconic_memory_excluded.csv
         ''' 
@@ -1342,7 +1465,7 @@ class behavior_class(common_class):
             4b. Trained vs. untrained letters: Steiger test of r(consistency, iconic memory) for trained vs. untrained letters,
                 per session (dependent, non-overlapping correlations; planned comparison).
             5. Group: post correlation controlling for group (partial correlation), and per group.
-            Output: stream-<name>/task-consistency/correlation_consistency_iconic_memory_stats.csv
+            Output: <behav_dir>/task-consistency/correlation_consistency_iconic_memory_stats.csv
         '''
         n = len(CON)
         groups = np.asarray(groups)
@@ -1446,7 +1569,7 @@ class behavior_class(common_class):
             The congruent column is recomputed from the participant's trained letter-color pairs (colors file;
             partner's for yoked), with a warning if it differs from the logfile (e.g. wrong subject number entered).
             Counts trials without a response (no RT), then drops them.
-            Saves stream-<name>/task-stroop/task-stroop_subjects.csv and task-stroop_missing.csv
+            Saves <behav_dir>/task-stroop/task-stroop_subjects.csv and task-stroop_missing.csv
         '''
         subjects = [sub for sub in self.subjects['participant_id'] if self.sessions_for(sub)[0] == 'ses-01']
         dfout = pd.DataFrame()
@@ -1508,7 +1631,7 @@ class behavior_class(common_class):
             RT: correct trials only; trials with RT < min_rt (s) or more than sd_cut SD from the participant's
             mean in that session are excluded. Accuracy: all trials with a response.
             Columns: session1_incongruent, session1_congruent, session2_incongruent, session2_congruent
-            Saves in stream-<name>/task-stroop/:
+            Saves in <behav_dir>/task-stroop/:
                 task-stroop_anova.csv (mean RT, s), task-stroop_anova_accuracy.csv (proportion correct),
                 task-stroop_trials_excluded.csv (number of trials excluded per participant and session)
         '''
@@ -1603,7 +1726,7 @@ class behavior_class(common_class):
                Each model uses all participants with complete data for that task (pairwise N).
                FDR correction (Benjamini-Hochberg) over the 12 tests (4 tasks x 3 predictors).
             2. Descriptive: Spearman correlation matrix of all variables, pairwise N, FDR over all pairs.
-            Outputs in stream-<name>/task-questionnaires/:
+            Outputs in <behav_dir>/task-questionnaires/:
                 qualia_cognitive_regressions.csv, qualia_cognitive_correlations.csv, qualia_cognitive_data.csv
             Figures: figures/qualia_cognitive_correlation_matrix.pdf, figures/qualia_cognitive_regressions.pdf
         '''

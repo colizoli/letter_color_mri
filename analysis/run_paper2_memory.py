@@ -8,16 +8,16 @@ Last update: 18-12-2026
 Python version 3.9
 
 Paper 2: does learning letter-color associations link color consistency to iconic memory (as in synesthetes)?
-Behavioral analyses of both cohorts, per analysis stream (STREAMS in letter_color_common.py).
-Outputs in derivatives/higher_level/behavior/stream-<name>/.
+Behavioral analyses, stream 'memory', one run per participant selection (STREAMS['memory'] in letter_color_common.py).
+Main analysis: selection 'all'; robustness checks: cohorts and word-count thresholds.
+Outputs in derivatives/higher_level/memory/<selection>/.
 """
 
 # -----------------------
 # Import functionality
 # ----------------------- 
-import os, subprocess, sys
+import os
 import pandas as pd
-import numpy as np
 from IPython import embed as shell # for Oly's debugging only
 # custom analysis scripts
 import letter_color_behavior
@@ -29,54 +29,39 @@ import letter_color_behavior
 # home_dir = os.path.dirname(os.getcwd()) # one level up from analysis folder
 home_dir = '/project/3018051.01/ruggero/'
 ##########################
-analysis_dir    = os.path.join(home_dir, 'analysis')        # scripts + configuration files for BIDS
 # source_dir      = os.path.join(home_dir, 'raw')             # DICOMS DCCN project storage folder 'raw', directly imported from scanner (don't change!)
 bids_dir        = os.path.join(home_dir, 'bids')        # NIFTI versions of DICOM files for processing
 deriv_dir       = os.path.join(home_dir, 'derivatives')      # Processed data, fmriprep
-mask_dir        = os.path.join(deriv_dir, 'masks')           # brain masks
-template_dir    = os.path.join(analysis_dir, 'templates')    # fsl templates
-
-# -----------------------
-# Parameters
-# -----------------------               
-TR = 1.5 # seconds
 
 # -----------------------
 # Participants
 # -----------------------
 participants    = pd.read_csv(os.path.join(bids_dir, 'participants_combined.csv'), dtype=str) # open in textmate, not excel!
-# participants    = pd.read_csv(os.path.join(bids_dir, 'participants_process.csv'), dtype=str) # open in textmate, not excel!
 
 # -----------------------
-# Behavioral analyses, per stream
+# Behavioral analyses, per participant selection
 # -----------------------
-# Behavioral analysis streams (defined in STREAMS in letter_color_higher_level.py):
-#   'all'      = full sample, outputs in derivatives/higher_level/behavior/stream-all/
-#   'words50k' = participants who read at least 50,000 words (yoked partners kept),
-#                outputs in derivatives/higher_level/behavior/stream-words50k/
-#   'words75k' = participants who read at least 75,000 words (yoked partners kept),
-#                outputs in derivatives/higher_level/behavior/stream-words75k/
-#   'mri'      = MRI cohort only (sub-1xx/2xx), outputs in derivatives/higher_level/behavior/stream-mri/
-#                (no Stroop task in this cohort: Stroop steps are skipped)
-#   'behav'    = behavioral cohort only (sub-3xx/4xx), outputs in derivatives/higher_level/behavior/stream-behav/
-#   'fmri'     = fMRI sample (paper 1; needs fmri/task-motion), outputs in derivatives/higher_level/behavior/stream-fmri/
-# Filters can be combined in STREAMS, e.g. 'mri_words50k': {'min_words': 50000, 'cohort': '1'}
-behavioral_streams = ['all', 'mri', 'behav']  # e.g. ['all', 'mri', 'behav', 'words50k', 'words75k']
+# Participant selections within 'memory' (STREAMS['memory'] in letter_color_common.py),
+# outputs in derivatives/higher_level/memory/<selection>/:
+#   'all'          = main analysis: all participants of both cohorts
+#   'cohort_mri'   = MRI cohort only (sub-1xx/2xx; no Stroop task, so Stroop steps are skipped)
+#   'cohort_behav' = behavioral cohort only (sub-3xx/4xx)
+#   'words_50k'    = participants who read at least 50,000 words (yoked partners kept)
+#   'words_75k'    = participants who read at least 75,000 words (yoked partners kept)
+# Selections can be combined in STREAMS['memory'], e.g. 'cohort_mri_words_50k': {'cohort': '1', 'min_words': 50000}
+selections = ['all', 'cohort_mri', 'cohort_behav', 'words_50k', 'words_75k']
 
-for stream in behavioral_streams:
+for selection in selections:
     behavior = letter_color_behavior.behavior_class(
             subjects        = participants,
-            analysis_dir    = analysis_dir,
             bids_dir        = bids_dir,
             deriv_dir       = deriv_dir,
-            mask_dir        = mask_dir,
-            template_dir    = template_dir,
-            TR              = TR, # repetition time in seconds
-            stream          = stream, # selects participants + output folder; writes included_participants.csv
+            stream          = 'memory',  # paper 2
+            selection       = selection, # selects participants + output folder; writes included_participants.csv
             )
     
     behavior.behav_missing_files()                    # overview of which behavioral logfiles were found per participant
-    if stream == 'all':
+    if selection == 'all':
         behavior.word_counts_exclusion()              # word counts per group and reading thresholds (all participants)
     
     # -----------------------

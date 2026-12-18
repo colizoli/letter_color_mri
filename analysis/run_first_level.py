@@ -26,9 +26,8 @@ derivatives/higher_level/fmri/task-motion/.
 # -----------------------
 # Import functionality
 # ----------------------- 
-import os, subprocess, sys
+import os
 import pandas as pd
-import numpy as np
 from IPython import embed as shell # for Oly's debugging only
 # custom analysis scripts
 import letter_color_housekeeping
@@ -106,8 +105,7 @@ if run_head_motion:
             bids_dir        = bids_dir,
             deriv_dir       = deriv_dir,
             mask_dir        = mask_dir,
-            template_dir    = template_dir,
-            TR              = TR, # repetition time in seconds
+            selection       = 'all', # no sample yet: head motion uses all MRI participants
             )
     fmri_group.head_motion_summary()                  # summarize head motion per run and flag runs/participants for exclusion
 

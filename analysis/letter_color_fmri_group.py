@@ -7,25 +7,16 @@ Created by O.Colizoli, 2026
 Python version 3.9
 
 fMRI group-level analyses (paper 1): head motion, level-3 FEAT (2x2), group localizer ROIs, voxel extraction.
-Always uses the full participant list; the fMRI sample is get_mri_sample() (letter_color_common.py).
-Outputs in derivatives/higher_level/fmri/.
+Participants: the fMRI sample within a selection (STREAMS['fmri'] in letter_color_common.py).
+Shared by all selections (higher_level/fmri/): head motion, group localizer FEATs/ROIs, per-participant voxel data.
+Per selection (higher_level/fmri/<selection>/): level-3 FEATs and extracted ROI data.
 Level 2 (sessions per participant) is in letter_color_first_level.py.
 """
 
-import os, subprocess, sys, glob
-import shutil as sh
+import os, subprocess, glob
 import pandas as pd
 import numpy as np
-import scipy as sp
-from scipy import stats
 import nibabel as nib
-import itertools
-from skimage.color import rgb2luv
-import ast
-import matplotlib
-import matplotlib.pyplot as plt
-import seaborn as sns
-import statsmodels.formula.api as smf
 
 from IPython import embed as shell # for Oly's debugging only
 from fsf_tools import write_higher_level_fsf # shared with letter_color_first_level.py
@@ -33,8 +24,81 @@ from letter_color_common import common_class
 
 
 class fmri_group_class(common_class):
-    def __init__(self, subjects, analysis_dir, bids_dir, deriv_dir, mask_dir, template_dir, TR):
-        super().__init__(subjects, analysis_dir, bids_dir, deriv_dir, mask_dir, template_dir, TR)
+    def __init__(self, subjects, analysis_dir, bids_dir, deriv_dir, mask_dir, selection='all'):
+        """selection: participant selection within the fMRI sample (STREAMS['fmri']: all, words_50k, words_75k).
+            head_motion_summary() can run before the sample exists (it uses all MRI participants).
+        """
+        super().__init__(subjects, bids_dir, deriv_dir, 'fmri', selection)
+        self.selection       = selection
+        self.analysis_dir    = str(analysis_dir)                          # job scripts in analysis_dir/jobs
+        self.mask_dir        = str(mask_dir)                              # anatomical and group-level ROI masks
+        self.fmriprep_dir    = os.path.join(self.deriv_dir, 'fmriprep')   # preprocessed fMRI data
+        self.first_level_dir = os.path.join(self.deriv_dir, 'first_level')
+        os.makedirs(os.path.join(self.analysis_dir, 'jobs'), exist_ok=True)
+
+        # rsa letters ev list
+        self.ev_labels = [
+            'a_black', # black
+            'b_black',
+            'c_black',
+            'd_black',
+            'e_black',
+            'f_black',
+            'g_black',
+            'h_black',
+            'i_black',
+            'j_black',
+            'k_black',
+            'l_black',
+            'm_black',
+            'n_black',
+            'o_black',
+            'p_black',
+            'q_black',
+            'r_black',
+            's_black',
+            't_black',
+            'u_black',
+            'v_black',
+            'w_black',
+            'x_black',
+            'y_black',
+            'z_black',
+            'a_color', # color
+            'b_color',
+            'c_color',
+            'd_color',
+            'e_color',
+            'f_color',
+            'g_color',
+            'h_color',
+            'i_color',
+            'j_color',
+            'k_color',
+            'l_color',
+            'm_color',
+            'n_color',
+            'o_color',
+            'p_color',
+            'q_color',
+            'r_color',
+            's_color',
+            't_color',
+            'u_color',
+            'v_color',
+            'w_color',
+            'x_color',
+            'y_color',
+            'z_color', 
+        ]
+
+
+    def sample(self):
+        """fMRI sample of this selection, with group and word count (get_mri_sample() restricted to self.subjects)."""
+        if self.subjects is None:
+            raise FileNotFoundError('No head motion summary yet: run head_motion_summary() first (run_first_level.py)')
+        sample = self.get_mri_sample()
+        return sample[sample['participant_id'].isin(self.subjects['participant_id'])].reset_index(drop=True)
 
 
     def head_motion_summary(self, fd_mean_max=0.3, fd_spike=0.5, pct_spike_max=20, min_rsa_runs=2):
@@ -145,13 +209,13 @@ class fmri_group_class(common_class):
             Contrasts: all participants (+/-), preferred>yoked, yoked>preferred (+ word count +/- in covariate model).
             Word count is demeaned over the final sample and expressed in 1000s of words
             (the word-count cope is then the change in effect per 1000 words read).
-            Output: higher_level/fmri/task-rsa_2x2/task-rsa_2x2_copeK_{model}.gfeat
-            Job file: analysis/jobs/job_rsa_2x2_level3.sh (run after level 2 has finished,
+            Output: higher_level/fmri/<selection>/task-rsa_2x2/task-rsa_2x2_copeK_{model}.gfeat
+            Job file: analysis/jobs/job_rsa_2x2_level3_<selection>.sh (run after level 2 has finished,
                       see first_level_class.rsa_2x2_second_level_fsf())
         """
         preprocessed_tag = 'space-MNI152NLin6Asym_res-2'
         
-        sample = self.get_mri_sample()
+        sample = self.sample()
         
         assert sample['words'].notna().all(), 'missing word counts: {}'.format(
             sample.loc[sample['words'].isna(), 'participant_id'].tolist())
@@ -161,10 +225,10 @@ class fmri_group_class(common_class):
         pref = (sample['group'] == 'preferred').astype(int).tolist()
         yoked = (sample['group'] == 'yoked').astype(int).tolist()
 
-        out_root = os.path.join(self.fmri_dir, 'task-{}_2x2'.format(task))
+        out_root = os.path.join(self.out_dir, 'task-{}_2x2'.format(task))
         os.makedirs(out_root, exist_ok=True)
         
-        job_path = os.path.join(self.analysis_dir, 'jobs', 'job_rsa_2x2_level3.sh')
+        job_path = os.path.join(self.analysis_dir, 'jobs', 'job_rsa_2x2_level3_{}.sh'.format(self.selection))
         with open(job_path, 'w') as job:
             job.write('#!/bin/bash\n')
 
@@ -309,7 +373,7 @@ class fmri_group_class(common_class):
         
         df_out = pd.DataFrame() # output tstat dataframe for all subjects
         for session in ['ses-mri01', 'ses-mri02']:
-            for subject in self.get_mri_sample()['participant_id']:
+            for subject in self.sample()['participant_id']:
                 # where is the mask?
                 mask_path = os.path.join(self.first_level_dir, 'task-rsa', subject, '{}_masks'.format(subject), '{}_{}.nii.gz'.format(subject, roi))
                 mask_data = np.array(nib.load(mask_path).get_fdata(),dtype=bool) # boolean mask
@@ -339,7 +403,7 @@ class fmri_group_class(common_class):
                     # concat data frames
                     df_out = pd.concat([df_out,this_df],axis=0)
                             
-        df_out.to_csv(os.path.join(self.fmri_dir, 'extract_voxels_rsa_letters_{}_{}.csv'.format(roi, stat)))
+        df_out.to_csv(os.path.join(self.out_dir, 'extract_voxels_rsa_letters_{}_{}.csv'.format(roi, stat)))
         print('success: extract_voxels_rsa_letters')
 
 
@@ -363,7 +427,7 @@ class fmri_group_class(common_class):
         mask_data = np.array(nib.load(brain_mask_path).get_fdata(), dtype=bool) # binary mask
 
         
-        for subject in self.get_mri_sample()['participant_id']:
+        for subject in self.sample()['participant_id']:
             df_out = pd.DataFrame() # output tstat dataframe for each subject because of size of dataframe
             
             for session in ['ses-mri01', 'ses-mri02']:
@@ -412,7 +476,7 @@ class fmri_group_class(common_class):
         stat = 'zstat'
         machine_dir = os.path.join(self.fmri_dir, 'machine_learning')
                 
-        for subject in self.get_mri_sample()['participant_id']:
+        for subject in self.sample()['participant_id']:
             
             # load flattened mri data
             df = pd.read_csv(os.path.join(machine_dir, '{}_extract_voxels_rsa_letters_{}_{}.csv'.format(subject, 'harvardoxford_MNI152NlLin6Asym_2mm', stat)))
