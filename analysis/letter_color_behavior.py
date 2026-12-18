@@ -168,6 +168,67 @@ class behavior_class(common_class):
         return files[0]
 
 
+    def demographics(self):
+        """Age and sex per cohort and group, and group comparisons within each cohort (participants of this selection).
+
+        Notes:
+            Columns from participants_combined.csv: age, gender (sex as reported), handedness.
+            Group differences: Welch t-test (age) and chi-square / Fisher exact test (sex), preferred vs. yoked within each cohort
+            and overall, and MRI vs. behavioral cohort.
+            Saves <behav_dir>/demographics.csv (one row per cohort x group, plus totals)
+                  <behav_dir>/demographics_tests.csv (preferred vs. yoked; MRI vs. behavioral)
+        """
+        df = self.subjects.copy()
+        df['age'] = pd.to_numeric(df['age'], errors='coerce')
+        df['gender'] = df['gender'].astype(str).str.strip().str.lower().replace({'nan': np.nan})
+        df['cohort'] = np.where(df['mri_cohort'].astype(str) == '1', 'MRI', 'behavioral')
+
+        def welch(a, b):
+            a, b = a.dropna(), b.dropna()
+            t, p = stats.ttest_ind(a, b, equal_var=False)
+            va, vb = a.var() / len(a), b.var() / len(b)
+            dof = (va + vb) ** 2 / (va ** 2 / (len(a) - 1) + vb ** 2 / (len(b) - 1))
+            return t, dof, p
+
+        def describe(d, cohort, group):
+            return {'cohort': cohort, 'group': group, 'N': len(d),
+                    'age_mean': d['age'].mean(), 'age_sd': d['age'].std(), 'age_min': d['age'].min(), 'age_max': d['age'].max(),
+                    'age_missing': int(d['age'].isna().sum()),
+                    'n_female': int((d['gender'] == 'female').sum()), 'n_male': int((d['gender'] == 'male').sum()),
+                    'n_other_or_missing': int((~d['gender'].isin(['female', 'male'])).sum()),
+                    'n_right_handed': int((d['handedness'].astype(str).str.strip().str.lower() == 'right').sum())}
+
+        rows, tests = [], []
+        for cohort, dc in list(df.groupby('cohort')) + [('total', df)]:
+            for group, dg in dc.groupby('group'):
+                rows.append(describe(dg, cohort, group))
+            rows.append(describe(dc, cohort, 'total'))
+            pref, yoked = dc[dc['group'] == 'preferred'], dc[dc['group'] == 'yoked']
+            if len(pref) > 1 and len(yoked) > 1:
+                t, dof, p = welch(pref['age'], yoked['age'])
+                tests.append({'cohort': cohort, 'comparison': 'preferred vs yoked', 'variable': 'age', 'test': 'Welch t', 'statistic': t, 'df': dof, 'p': p})
+                table = pd.crosstab(dc['group'], dc['gender']).reindex(columns=['female', 'male'], fill_value=0)
+                if (table.values < 5).any():
+                    odds, p = stats.fisher_exact(table.values)
+                    tests.append({'cohort': cohort, 'comparison': 'preferred vs yoked', 'variable': 'sex', 'test': 'Fisher exact (odds ratio)', 'statistic': odds, 'df': np.nan, 'p': p})
+                else:
+                    chi2, p, dof, _ = stats.chi2_contingency(table.values, correction=False)
+                    tests.append({'cohort': cohort, 'comparison': 'preferred vs yoked', 'variable': 'sex', 'test': 'chi-square', 'statistic': chi2, 'df': dof, 'p': p})
+        # MRI vs. behavioral cohort (if both are in this selection)
+        mri, beh = df[df['cohort'] == 'MRI'], df[df['cohort'] == 'behavioral']
+        if len(mri) > 1 and len(beh) > 1:
+            t, dof, p = welch(mri['age'], beh['age'])
+            tests.append({'cohort': 'total', 'comparison': 'MRI vs behavioral', 'variable': 'age', 'test': 'Welch t', 'statistic': t, 'df': dof, 'p': p})
+            table = pd.crosstab(df['cohort'], df['gender']).reindex(columns=['female', 'male'], fill_value=0)
+            chi2, p, dof, _ = stats.chi2_contingency(table.values, correction=False)
+            tests.append({'cohort': 'total', 'comparison': 'MRI vs behavioral', 'variable': 'sex', 'test': 'chi-square', 'statistic': chi2, 'df': dof, 'p': p})
+        out = pd.DataFrame(rows).round(2)
+        out.to_csv(os.path.join(self.behav_dir, 'demographics.csv'), index=False)
+        pd.DataFrame(tests).round(4).to_csv(os.path.join(self.behav_dir, 'demographics_tests.csv'), index=False)
+        print(out.to_string(index=False))
+        print('success: demographics')
+
+
     def behav_missing_files(self, tasks={'iconic_memory': 'task-iconic_behav', 'stroop': 'stroop', 'consistency': 'task-consistency'}):
         '''Overview of available behavioral logfiles per participant, session and task.
 
@@ -206,7 +267,11 @@ class behavior_class(common_class):
             Reading amount is used as a covariate for training effects, not for exclusion.
             Adds columns meets_100k, meets_75k, meets_50k, meets_25k (missing word count -> empty).
             Saves figure: figures/word_counts_boxplot.pdf
-            Saves table:  <behav_dir>/task-questionnaires/word_counts_thresholds.csv
+            Saves tables: <behav_dir>/task-questionnaires/word_counts_thresholds.csv (one row per participant)
+                          <behav_dir>/task-questionnaires/word_counts_summary.csv (per group x cohort, per group,
+                          per cohort and overall: N, mean, SD, median, range, n below each threshold)
+                          <behav_dir>/task-questionnaires/word_counts_tests.csv (preferred vs. yoked, MRI vs. behavioral;
+                          Mann-Whitney U, as word counts are skewed)
         '''
         wc = pd.read_csv(os.path.join(self.bids_dir, 'phenotype', 'wordcounts.csv'), thousands=',')
         wc[count_col] = pd.to_numeric(wc[count_col].astype(str).str.replace(r'[,\s]', '', regex=True), errors='coerce')
@@ -243,7 +308,34 @@ class behavior_class(common_class):
         fig.savefig(os.path.join(self.figure_dir, 'word_counts_boxplot.pdf'))
 
         ########## SAVE + SUMMARY ##########
-        df.to_csv(os.path.join(self.behav_dir, 'task-questionnaires', 'word_counts_thresholds.csv'), index=False)
+        out_dir = os.path.join(self.behav_dir, 'task-questionnaires')
+        df.to_csv(os.path.join(out_dir, 'word_counts_thresholds.csv'), index=False)
+
+        df['cohort'] = np.where(df['mri_cohort'].astype(str) == '1', 'MRI', 'behavioral')
+        samples = [('all', 'all', df)]
+        samples += [(g, 'all', d) for g, d in df.groupby('group')]
+        samples += [('all', c, d) for c, d in df.groupby('cohort')]
+        samples += [(g, c, d) for (g, c), d in df.groupby(['group', 'cohort'])]
+        rows = []
+        for g, c, d in samples:
+            w = d[count_col].dropna()
+            row = {'group': g, 'cohort': c, 'N': len(w), 'n_missing': int(d[count_col].isna().sum()),
+                   'mean': w.mean(), 'sd': w.std(), 'median': w.median(), 'min': w.min(), 'max': w.max()}
+            for t in thresholds:
+                row['n_below_{}k'.format(t // 1000)] = int((w < t).sum())
+            rows.append(row)
+        pd.DataFrame(rows).round(1).to_csv(os.path.join(out_dir, 'word_counts_summary.csv'), index=False)
+
+        tests = []
+        for factor, (lev1, lev2) in [('group', ('preferred', 'yoked')), ('cohort', ('MRI', 'behavioral'))]:
+            a = df.loc[df[factor] == lev1, count_col].dropna()
+            b = df.loc[df[factor] == lev2, count_col].dropna()
+            if len(a) < 2 or len(b) < 2:
+                continue   # e.g. only one cohort in this selection
+            u, p = stats.mannwhitneyu(a, b, alternative='two-sided')
+            tests.append({'comparison': '{} vs {}'.format(lev1, lev2), 'test': 'Mann-Whitney U', 'N_1': len(a), 'N_2': len(b),
+                          'median_1': a.median(), 'median_2': b.median(), 'U': u, 'p': p})
+        pd.DataFrame(tests).round(4).to_csv(os.path.join(out_dir, 'word_counts_tests.csv'), index=False)
         meets_cols = ['meets_{}k'.format(t // 1000) for t in thresholds]
         print('Participants NOT meeting each threshold (all / MRI only):')
         for col in meets_cols:
@@ -356,6 +448,9 @@ class behavior_class(common_class):
             Same bins within each score. Participants without questionnaire data are dropped.
             Bottom row: means with SEM, Welch t-test preferred vs. yoked in the title.
             Output: figures/histogram_PA_scores.pdf
+                    task-questionnaires/qualia_descriptives.csv (per scale: N, mean, SD, range; PA score: n < 0, = 0, > 0)
+                    task-questionnaires/qualia_tests.csv (associator vs. projector, preferred vs. yoked, MRI vs. behavioral
+                    cohort, PA score x vividness)
         '''
         DF = pd.read_csv(os.path.join(self.behav_dir, 'task-questionnaires', 'participants_qualia.csv'))
         DF = DF.dropna(subset=['PA_score'])
@@ -398,6 +493,48 @@ class behavior_class(common_class):
         sns.despine(offset=10, trim=True)
         plt.tight_layout()
         fig.savefig(os.path.join(self.figure_dir, 'histogram_PA_scores.pdf'))
+
+        ######### DESCRIPTIVES AND TESTS #########
+        out_dir = os.path.join(self.behav_dir, 'task-questionnaires')
+        scales = ['associator', 'projector', 'new_negative', 'PA_score', 'vividness']
+        desc = []
+        for col in scales:
+            row = {'measure': col, 'N': int(DF[col].notna().sum()), 'mean': DF[col].mean(), 'sd': DF[col].std(),
+                   'min': DF[col].min(), 'max': DF[col].max()}
+            if col == 'PA_score':   # PA = projector - associator: < 0 associator-like, > 0 projector-like
+                zero = np.isclose(DF[col], 0)
+                row.update({'n_negative': int(((DF[col] < 0) & ~zero).sum()), 'n_zero': int(zero.sum()),
+                            'n_positive': int(((DF[col] > 0) & ~zero).sum())})
+            desc.append(row)
+        pd.DataFrame(desc).round(3).to_csv(os.path.join(out_dir, 'qualia_descriptives.csv'), index=False)
+
+        def welch(a, b):
+            res = stats.ttest_ind(a, b, equal_var=False)
+            va, vb = a.var() / len(a), b.var() / len(b)
+            dof = (va + vb) ** 2 / (va ** 2 / (len(a) - 1) + vb ** 2 / (len(b) - 1))
+            return res.statistic, dof, res.pvalue
+
+        tests = []
+        t = stats.ttest_rel(DF['associator'], DF['projector'])
+        diff = DF['associator'] - DF['projector']
+        tests.append({'comparison': 'associator vs projector', 'measure': 'associator - projector', 'test': 'paired t',
+                      'mean_1': DF['associator'].mean(), 'mean_2': DF['projector'].mean(), 'statistic': t.statistic,
+                      'df': len(DF) - 1, 'p': t.pvalue, 'effect_size': diff.mean() / diff.std(), 'N': len(DF)})
+        DF['cohort'] = np.where(DF['mri_cohort'].astype(str) == '1', 'MRI', 'behavioral')
+        for factor, (lev1, lev2) in [('group', ('preferred', 'yoked')), ('cohort', ('MRI', 'behavioral'))]:
+            a_df, b_df = DF[DF[factor] == lev1], DF[DF[factor] == lev2]
+            if len(a_df) < 2 or len(b_df) < 2:
+                continue   # e.g. only one cohort in this selection
+            for col in scales:
+                tt, dof, p = welch(a_df[col], b_df[col])
+                tests.append({'comparison': '{} vs {}'.format(lev1, lev2), 'measure': col, 'test': 'Welch t',
+                              'mean_1': a_df[col].mean(), 'mean_2': b_df[col].mean(), 'statistic': tt, 'df': dof, 'p': p,
+                              'effect_size': np.nan, 'N': len(a_df) + len(b_df)})
+        rho, p = stats.spearmanr(DF['PA_score'], DF['vividness'])
+        tests.append({'comparison': 'PA score x vividness', 'measure': 'PA_score, vividness', 'test': 'Spearman rho',
+                      'mean_1': np.nan, 'mean_2': np.nan, 'statistic': rho, 'df': len(DF) - 2, 'p': p,
+                      'effect_size': rho, 'N': len(DF)})
+        pd.DataFrame(tests).round(4).to_csv(os.path.join(out_dir, 'qualia_tests.csv'), index=False)
         print('success: plot_qualia')
 
 
@@ -1666,6 +1803,65 @@ class behavior_class(common_class):
         g1 = to_wide(rt[keep].groupby(['group', 'subject', 'session', 'congruent'])['RT'].mean())
         g1.to_csv(os.path.join(out_dir, 'task-stroop_anova.csv'))
         print('success: dataframe_anova_stroop')
+
+
+    def stroop_congruency_effect(self, outlier_sd=3):
+        """Congruency effect (incongruent - congruent RT, ms) per participant and session, its change with training,
+        and a robustness check without participants with an extreme congruency effect.
+
+        Notes:
+            Input: task-stroop/task-stroop_anova.csv (mean RT of correct, trimmed trials; dataframe_anova_stroop()),
+                   task-stroop_anova_accuracy.csv, task-stroop_trials_excluded.csv.
+            Participants with data from both sessions only (same as the JASP ANOVA).
+            Robustness: participants whose congruency effect in either session is more than outlier_sd SD from the
+            sample mean of that session are removed, and the change is tested again.
+            Saves in <behav_dir>/task-stroop/:
+                task-stroop_congruency_effect.csv (one row per participant; flag 'outlier')
+                task-stroop_congruency_effect_stats.csv (descriptives and tests; all participants and without outliers)
+        """
+        out_dir = os.path.join(self.behav_dir, 'task-stroop')
+        rt_path = os.path.join(out_dir, 'task-stroop_anova.csv')
+        if not os.path.isfile(rt_path):
+            print('No Stroop data in stream {}: stroop_congruency_effect skipped'.format(self.stream))
+            return
+        rt = pd.read_csv(rt_path).dropna()
+        acc = pd.read_csv(os.path.join(out_dir, 'task-stroop_anova_accuracy.csv'))
+        acc = acc[acc['subject'].isin(rt['subject'])]
+        excl = pd.read_csv(os.path.join(out_dir, 'task-stroop_trials_excluded.csv'))
+        excl = excl[excl['subject'].isin(rt['subject'])]
+
+        df = rt[['group', 'subject']].copy()
+        for ses in [1, 2]:
+            df['effect_session{}'.format(ses)] = 1000 * (rt['session{}_incongruent'.format(ses)] - rt['session{}_congruent'.format(ses)])
+        df['effect_change'] = df['effect_session2'] - df['effect_session1']
+        z = (df[['effect_session1', 'effect_session2']] - df[['effect_session1', 'effect_session2']].mean()) / df[['effect_session1', 'effect_session2']].std()
+        df['outlier'] = (z.abs() > outlier_sd).any(axis=1)
+        df.round(2).to_csv(os.path.join(out_dir, 'task-stroop_congruency_effect.csv'), index=False)
+
+        rows = []
+        for sample, d in [('all', df), ('without outliers', df[~df['outlier']])]:
+            r = rt[rt['subject'].isin(d['subject'])]
+            row = {'sample': sample, 'N': len(d), 'excluded': ', '.join(str(x) for x in df.loc[df['outlier'], 'subject']) if sample != 'all' else ''}
+            for ses in [1, 2]:
+                e = d['effect_session{}'.format(ses)]
+                row.update({'effect_session{}_mean'.format(ses): e.mean(), 'effect_session{}_median'.format(ses): e.median(),
+                            'effect_session{}_sd'.format(ses): e.std(),
+                            'rt_session{}_incongruent'.format(ses): 1000 * r['session{}_incongruent'.format(ses)].mean(),
+                            'rt_session{}_congruent'.format(ses): 1000 * r['session{}_congruent'.format(ses)].mean()})
+            t = stats.ttest_rel(d['effect_session2'], d['effect_session1'])
+            w = stats.wilcoxon(d['effect_session2'], d['effect_session1'])
+            row.update({'change_t': t.statistic, 'change_df': len(d) - 1, 'change_t_p': t.pvalue,
+                        'change_wilcoxon_W': w.statistic, 'change_wilcoxon_p': w.pvalue})
+            rows.append(row)
+        res = pd.DataFrame(rows)
+        # accuracy and excluded trials (all participants)
+        for col in ['session1_incongruent', 'session1_congruent', 'session2_incongruent', 'session2_congruent']:
+            res['accuracy_{}'.format(col)] = 100 * acc[col].mean()
+        res['pct_error_trials'] = 100 * excl['n_errors'].sum() / excl['n_trials'].sum()
+        res['pct_rt_outlier_trials'] = 100 * excl['n_rt_outliers'].sum() / excl['n_trials'].sum()
+        res.round(4).to_csv(os.path.join(out_dir, 'task-stroop_congruency_effect_stats.csv'), index=False)
+        print(res.T.to_string())
+        print('success: stroop_congruency_effect')
 
 
     def plot_anova_stroop(self,):

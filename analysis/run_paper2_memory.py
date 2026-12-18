@@ -37,6 +37,7 @@ deriv_dir       = os.path.join(home_dir, 'derivatives')      # Processed data, f
 # Participants
 # -----------------------
 participants    = pd.read_csv(os.path.join(bids_dir, 'participants_combined.csv'), dtype=str) # open in textmate, not excel!
+# participants    = pd.read_csv(os.path.join(bids_dir, 'participants_process.csv'), dtype=str) # open in textmate, not excel!
 
 # -----------------------
 # Behavioral analyses, per participant selection
@@ -49,7 +50,7 @@ participants    = pd.read_csv(os.path.join(bids_dir, 'participants_combined.csv'
 #   'words_50k'    = participants who read at least 50,000 words (yoked partners kept)
 #   'words_75k'    = participants who read at least 75,000 words (yoked partners kept)
 # Selections can be combined in STREAMS['memory'], e.g. 'cohort_mri_words_50k': {'cohort': '1', 'min_words': 50000}
-selections = ['all', 'cohort_mri', 'cohort_behav', 'words_50k', 'words_75k']
+selections = ['all' ]
 
 for selection in selections:
     behavior = letter_color_behavior.behavior_class(
@@ -60,52 +61,54 @@ for selection in selections:
             selection       = selection, # selects participants + output folder; writes included_participants.csv
             )
     
-    behavior.behav_missing_files()                    # overview of which behavioral logfiles were found per participant
+    # behavior.demographics()                           # age and sex per cohort and group (demographics.csv)
+    # behavior.behav_missing_files()                    # overview of which behavioral logfiles were found per participant
     if selection == 'all':
         behavior.word_counts_exclusion()              # word counts per group and reading thresholds (all participants)
-    
+
     # -----------------------
     # Qualia reports
-    # -----------------------    
-    behavior.dataframe_qualia()                       # calculates the PA and vividness scores from the questionnaire
-    behavior.plot_qualia()                            # plots histograms and means of the PA and vividness scores
-    behavior.inspect_new_negative_items()             # reliability and item correlations, incl. exploratory items
-    behavior.vividness_reading()                      # does reading amount predict vividness (regressions + correlations)
-    
+    # -----------------------
+    # behavior.dataframe_qualia()                       # calculates the PA and vividness scores from the questionnaire
+    # behavior.plot_qualia()                            # plots histograms and means of the PA and vividness scores
+    # behavior.inspect_new_negative_items()             # reliability and item correlations, incl. exploratory items
+    # behavior.vividness_reading()                      # does reading amount predict vividness (regressions + correlations)
+
     # -----------------------
     # Letter-color pair preferences
     # -----------------------
-    behavior.dataframe_choose_pairs()                 # all group1 and group2's choices in a single dataframe
-    behavior.similarity_yoked_choose_pairs()          # compute how similar the groups' choices were
-    behavior.plot_choose_pairs()                      # pie charts for frequency of color choices
-    
+    # behavior.dataframe_choose_pairs()                 # all group1 and group2's choices in a single dataframe
+    # behavior.similarity_yoked_choose_pairs()          # compute how similar the groups' choices were
+    # behavior.plot_choose_pairs()                      # pie charts for frequency of color choices
+
     # -----------------------
     # Iconic memory
     # -----------------------
-    behavior.dataframe_subjects_iconic_memory()       # generates the dataframe for iconic memory higher level analysis
-    behavior.dataframe_anova_iconic_memory()          # generates the dataframe for the ANOVA in JASP
-    behavior.plot_anova_iconic_memory()               # plot ANOVA 2x2 (collapsed over groups)
-    
+    # behavior.dataframe_subjects_iconic_memory()       # generates the dataframe for iconic memory higher level analysis
+    # behavior.dataframe_anova_iconic_memory()          # generates the dataframe for the ANOVA in JASP
+    # behavior.plot_anova_iconic_memory()               # plot ANOVA 2x2 (collapsed over groups)
+
     # -----------------------
     # Letter-color consistency
     # -----------------------
-    behavior.dataframe_subjects_cieluv()              # converts from hexcodes to cieluv all subjects letters
-    behavior.dataframe_subjects_consistency()         # generates the dataframe for the consistency score all subjects all letters
-    behavior.dataframe_anova_consistency()            # generates the dataframe for the ANOVA in JASP
-    behavior.plot_anova_consistency()                 # plot ANOVA 2x2 (collapsed over groups)
-    behavior.consistency_trained_match()              # do the choices for trained letters match the trained colors (pre and post)?
-    behavior.yoked_preference_distance()              # exploratory: yoked, does distance between own preference and trained color predict learning?
-    
+    # behavior.dataframe_subjects_cieluv()              # converts from hexcodes to cieluv all subjects letters
+    # behavior.dataframe_subjects_consistency()         # generates the dataframe for the consistency score all subjects all letters
+    # behavior.dataframe_anova_consistency()            # generates the dataframe for the ANOVA in JASP
+    # behavior.plot_anova_consistency()                 # plot ANOVA 2x2 (collapsed over groups)
+    # behavior.consistency_trained_match()              # do the choices for trained letters match the trained colors (pre and post)?
+    # behavior.yoked_preference_distance()              # exploratory: yoked, does distance between own preference and trained color predict learning?
+
     # -----------------------
     # Stroop effect (cohort behavior)
     # -----------------------
-    behavior.dataframe_subjects_stroop()              # all trials of the behavioral cohort in a single dataframe
-    behavior.dataframe_anova_stroop()                 # generates the dataframe for the ANOVA in JASP
-    behavior.plot_anova_stroop()                      # plot ANOVA 2x2 (collapsed over groups)
-    
+    # behavior.dataframe_subjects_stroop()              # all trials of the behavioral cohort in a single dataframe
+    # behavior.dataframe_anova_stroop()                 # generates the dataframe for the ANOVA in JASP
+    # behavior.plot_anova_stroop()                      # plot ANOVA 2x2 (collapsed over groups)
+    # behavior.stroop_congruency_effect()               # the congruency effect per participant, flag outliers
+
     # -----------------------
     # Correlations between variables
     # -----------------------
-    behavior.correlation_consistency_iconic_memory()  # test correlation in the letter conditions between consistency scores and iconic memory performance
-    behavior.correlate_variables()                    # relationship between color experience and cognitive measures
-    behavior.split_by_qualia()                        # exploratory: median split on vividness / PA score, compare cognitive measures
+    # behavior.correlation_consistency_iconic_memory()  # test correlation in the letter conditions between consistency scores and iconic memory performance
+    # behavior.correlate_variables()                    # relationship between color experience and cognitive measures
+    # behavior.split_by_qualia()                        # exploratory: median split on vividness / PA score, compare cognitive measures

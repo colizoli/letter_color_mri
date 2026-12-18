@@ -42,12 +42,13 @@ mask_dir        = os.path.join(deriv_dir, 'masks')           # brain masks
 # Participants
 # -----------------------
 participants    = pd.read_csv(os.path.join(bids_dir, 'participants_combined.csv'), dtype=str) # open in textmate, not excel!
+# participants    = pd.read_csv(os.path.join(bids_dir, 'participants_process.csv'), dtype=str) # open in textmate, not excel!
 
 # -----------------------
 # Levels (switch ON/OFF)
 # -----------------------
-run_fmri_shared     = False    # steps that do not depend on the selection (run once)
-run_fmri_group      = False    # fMRI group level, per selection
+run_fmri_shared     = True    # steps that do not depend on the selection (run once)
+run_fmri_group      = True    # fMRI group level, per selection
 run_behavior        = True    # behavior of the fMRI sample, per selection
 
 # Participant selections within the fMRI sample (STREAMS['fmri'] in letter_color_common.py),
@@ -108,11 +109,12 @@ for selection in selections:
                 selection       = selection, # writes fmri/<selection>/included_participants.csv
                 )
 
+        behavior.demographics()                        # age and sex per cohort and group (demographics.csv)
         behavior.behav_missing_files()                    # overview of which behavioral logfiles were found per participant
 
         # -----------------------
         # Qualia reports
-        # ----------------------- 
+        # -----------------------
         behavior.dataframe_qualia()                       # PA and vividness scores
         behavior.plot_qualia()                            # histograms and means of the PA and vividness scores
         behavior.inspect_new_negative_items()             # reliability and item correlations, incl. exploratory items
@@ -124,7 +126,7 @@ for selection in selections:
         behavior.dataframe_choose_pairs()                 # preferred and yoked choices in a single dataframe
         behavior.similarity_yoked_choose_pairs()          # similarity of yoked participants' choices to their partners'
         behavior.plot_choose_pairs()                      # pie charts for frequency of color choices
-        
+
         # -----------------------
         # Learning check: consistency and trained-color matching
         # -----------------------
