@@ -26,7 +26,7 @@ import ants
 from nilearn.image import resample_to_img
         
 from IPython import embed as shell # for Oly's debugging only
-from fsf_tools import write_higher_level_fsf # shared with letter_color_higher_level.py
+from fsf_tools import write_higher_level_fsf # shared with letter_color_fmri_group.py
 
 class first_level_class(object):
     def __init__(self, subject, analysis_dir, bids_dir, deriv_dir, mask_dir, template_dir, TR):        
@@ -92,10 +92,10 @@ class first_level_class(object):
          """RSA runs to use for this subject and session (e.g. ['run-1', 'run-3']).
 
          Notes:
-             From higher_level/task-motion/head_motion_subjects.csv (head_motion_summary()):
+             From higher_level/fmri/task-motion/head_motion_subjects.csv (head_motion_summary()):
              same number of runs in both sessions, lowest mean FD.
          """
-         df = pd.read_csv(os.path.join(self.deriv_dir, 'higher_level', 'task-motion', 'head_motion_subjects.csv'))
+         df = pd.read_csv(os.path.join(self.deriv_dir, 'higher_level', 'fmri', 'task-motion', 'head_motion_subjects.csv'))
          runs = str(df.loc[df['subject'] == self.subject, 'rsa_runs_used_{}'.format(session)].iloc[0]).split(',')
          return ['run-{}'.format(r) for r in sorted(runs, key=int)]
          
@@ -766,12 +766,12 @@ class first_level_class(object):
 
         Notes:
             Fixed exclusions (excluded) and head-motion exclusions (exclude_subject in
-            higher_level/task-motion/head_motion_subjects.csv, from head_motion_summary()).
-            Same rule as higher_level_class.get_mri_sample().
+            higher_level/fmri/task-motion/head_motion_subjects.csv, from head_motion_summary()).
+            Same rule as common_class.get_mri_sample() (letter_color_common.py).
         """
         if self.subject in excluded:
             return True
-        df = pd.read_csv(os.path.join(self.deriv_dir, 'higher_level', 'task-motion', 'head_motion_subjects.csv'))
+        df = pd.read_csv(os.path.join(self.deriv_dir, 'higher_level', 'fmri', 'task-motion', 'head_motion_subjects.csv'))
         row = df[df['subject'] == self.subject]
         return bool(row['exclude_subject'].iloc[0]) if len(row) else True
 
@@ -780,7 +780,7 @@ class first_level_class(object):
         """Level 2 (per participant, fixed effects): combine the two sessions of the 2x2 first level.
 
         Notes:
-            Moved from letter_color_higher_level.py (was rsa_2x2_level2_fsf()).
+            Was rsa_2x2_level2_fsf() in the former letter_color_higher_level.py.
             Skips participants excluded from the fMRI analyses (motion_excluded()).
             Inputs: ses-mri01 and ses-mri02 first-level FEAT directories (all 10 copes).
             Contrasts: 1 ses-mri01, 2 ses-mri02, 3 mean, 4 post>pre.
@@ -997,10 +997,10 @@ class first_level_class(object):
         Notes:
             LOC01/LOC02 refer to different localizers depending on acquisition order:
             the mapping per session comes from loc_match_bold() (sub-xxx_task-xxx_localizer_matching.tsv).
-            Motion flags come from higher_level/task-motion/head_motion_runs.csv (head_motion_summary()).
+            Motion flags come from higher_level/fmri/task-motion/head_motion_runs.csv (head_motion_summary()).
         """
         matching = pd.read_csv(os.path.join(self.first_level_dir, 'task-{}'.format(task), self.subject,'{}_task-{}_localizer_matching.tsv'.format(self.subject, task)), sep='\t')
-        motion = pd.read_csv(os.path.join(self.deriv_dir, 'higher_level', 'task-motion', 'head_motion_runs.csv'))
+        motion = pd.read_csv(os.path.join(self.deriv_dir, 'higher_level', 'fmri', 'task-motion', 'head_motion_runs.csv'))
 
         usable = []
         for _, row in matching.iterrows():
