@@ -28,6 +28,7 @@ from fsf_tools import write_higher_level_fsf # shared with letter_color_first_le
 
 # Analysis streams for the behavioral analyses: same code, different participant selection.
 #   min_words: exclude participants who read fewer words (wordcounts.csv); None = no word-count exclusion.
+#   cohort: '1' = MRI cohort only (sub-1xx/2xx), '0' = behavioral cohort only (sub-3xx/4xx); None = both.
 #   Only the low readers themselves are excluded; their yoked partners stay in.
 # Behavioral outputs of each stream go to higher_level/stream-<name>/ (e.g. stream-all, stream-words50k).
 # fMRI outputs (task-motion, task-rsa_2x2, localizer ROIs, machine_learning) stay in higher_level/.
@@ -35,6 +36,8 @@ STREAMS = {
     'all':      {'min_words': None},
     'words50k': {'min_words': 50000},
     'words75k': {'min_words': 75000},
+    'mri':      {'min_words': None, 'cohort': '1'},
+    'behav':    {'min_words': None, 'cohort': '0'},
 }
 
 matplotlib.rcParams['pdf.fonttype'] = 42
@@ -91,16 +94,22 @@ class higher_level_class(object):
         if not os.path.isdir(job_dir):
             os.mkdir(job_dir)
 
-        # behavioral output folder of this analysis stream
-        if stream not in STREAMS:
-            raise ValueError('Unknown stream {}; choose from {}'.format(stream, list(STREAMS)))
-        # separate folders per stream
-        self.behav_dir = os.path.join(self.higher_level_dir, 'stream-{}'.format(stream))
-        
-        for sub_dir in ['', 'task-questionnaires', 'task-iconic_memory', 'task-consistency', 'task-choose_pairs', 'task-stroop', 'figures']:
-            os.makedirs(os.path.join(self.behav_dir, sub_dir), exist_ok=True)
-        self.figure_dir = os.path.join(self.behav_dir, 'figures')
-        self.subjects = self.select_subjects(**STREAMS[stream])
+        if stream is None:
+            # fMRI and exclusion criteria only: full participant list, outputs in higher_level/ (no behavioral stream folders)
+            self.behav_dir = self.higher_level_dir
+            for sub_dir in ['task-questionnaires', 'figures']:   # word_counts_exclusion() writes here
+                os.makedirs(os.path.join(self.behav_dir, sub_dir), exist_ok=True)
+            self.figure_dir = os.path.join(self.behav_dir, 'figures')
+        else:
+            # behavioral output folder of this analysis stream
+            if stream not in STREAMS:
+                raise ValueError('Unknown stream {}; choose from {} (or None for fMRI only)'.format(stream, list(STREAMS)))
+            # separate folders per stream
+            self.behav_dir = os.path.join(self.higher_level_dir, 'stream-{}'.format(stream))
+            for sub_dir in ['', 'task-questionnaires', 'task-iconic_memory', 'task-consistency', 'task-choose_pairs', 'task-stroop', 'figures']:
+                os.makedirs(os.path.join(self.behav_dir, sub_dir), exist_ok=True)
+            self.figure_dir = os.path.join(self.behav_dir, 'figures')
+            self.subjects = self.select_subjects(**STREAMS[stream])
 
         # session folders differ per cohort (see sessions_for()); behavioral logfiles are in bids_dir/sub-xxx/ses-xxx/behav
 
@@ -174,13 +183,14 @@ class higher_level_class(object):
         ]
     
         
-    def select_subjects(self, min_words=None):
+    def select_subjects(self, min_words=None, cohort=None):
         """Participants of this analysis stream (behavioral analyses).
 
         Notes:
             min_words: exclude participants with fewer words read (phenotype/wordcounts.csv);
                        participants without a word count are kept (flagged in the table).
-            Yoked partners of excluded participants are kept.
+            cohort: keep only the MRI cohort ('1') or the behavioral cohort ('0'); None = both.
+            Yoked partners of excluded participants are kept (pairs are always within one cohort).
             Saves: <behav_dir>/included_participants.csv (all participants, word count, included, reason)
         Returns:
             DataFrame of included participants (same columns as the participants table).
@@ -195,10 +205,14 @@ class higher_level_class(object):
             df.loc[low, 'included'] = False
             df.loc[low, 'reason'] = 'read fewer than {} words'.format(min_words)
             df.loc[df['words'].isna(), 'reason'] = 'no word count (kept)'
+        if cohort is not None:
+            other = df['mri_cohort'].astype(str) != str(cohort)
+            df.loc[other, 'included'] = False
+            df.loc[other, 'reason'] = 'other cohort'
         df.to_csv(os.path.join(self.behav_dir, 'included_participants.csv'), index=False)
 
         included = self.subjects_all[self.subjects_all['participant_id'].isin(df.loc[df['included'], 'participant_id'])]
-        excluded = df.loc[~df['included'], 'participant_id'].tolist()
+        excluded = df.loc[~df['included'] & (df['reason'] != 'other cohort'), 'participant_id'].tolist()
         print('Stream {}: N = {} of {} ({}), excluded: {}'.format(
             self.stream, len(included), len(self.subjects_all), included['group'].value_counts().to_dict(), excluded))
         return included.reset_index(drop=True)
@@ -970,7 +984,7 @@ class higher_level_class(object):
         DFOUT['hex_codes'] = np.select(rgb_codes, hex_codes, default='unknown')
         DFOUT['color_name'] = np.select(rgb_codes, color_names, default='unknown')
         
-        DFOUT.to_csv(os.path.join(self.behav_dir,'task-choose_pairs','task-choose_pairs_subjects.tsv'),sep='\t', index=False)
+        DFOUT.to_csv(os.path.join(self.behav_dir,'task-choose_pairs','task-choose_pairs_subjects.csv'), index=False)
         print('success: dataframe_choose_pairs')
         
         
@@ -979,7 +993,7 @@ class higher_level_class(object):
 
         Notes:
         ------
-            Input: task-choose_pairs/task-choose_pairs_subjects.tsv (dataframe_choose_pairs()).
+            Input: task-choose_pairs/task-choose_pairs_subjects.csv (dataframe_choose_pairs()).
             Matches = number of letters (out of 13) where the yoked participant's preferred color
             equals the color chosen by their preferred partner (subject_yoked).
             Each participant uses each of the 13 colors once, so random choices give 1 match on average.
@@ -994,7 +1008,7 @@ class higher_level_class(object):
             Figure: figures/choose_pairs_yoked_similarity.pdf
         '''
         out_dir = os.path.join(self.behav_dir, 'task-choose_pairs')
-        DF = pd.read_csv(os.path.join(out_dir, 'task-choose_pairs_subjects.tsv'), sep='\t')
+        DF = pd.read_csv(os.path.join(out_dir, 'task-choose_pairs_subjects.csv'))
 
         # participants as rows, letters as columns, color names as values
         pref = DF[DF['group'] == 'preferred'].pivot(index='subject', columns='letter', values='color_name')
@@ -1088,10 +1102,110 @@ class higher_level_class(object):
         print('success: similarity_yoked_choose_pairs')
 
 
+    def yoked_preference_distance(self,):
+        '''Exploratory: did yoked participants learn a letter's trained color less well when it was far from the color
+        they would have chosen themselves?
+
+        Notes:
+        ------
+            Yoked participants only (preferred participants were trained with their own choices: distance 0).
+            Per yoked participant and trained letter:
+                preference_distance = CIELUV distance between the participant's own preferred color (prefs file,
+                                      task-choose_pairs_subjects.csv) and the trained color (partner's choice)
+                distance_trained pre/post = mean distance of the two consistency choices to the trained color
+                                      (task-consistency_trained_match_choices.csv)
+                consistency pre/post = distance between the two consistency choices (task-consistency_cieluv_letters.csv)
+            Models (linear mixed models, random intercept per participant; distances in CIELUV units):
+                1. distance_trained_post ~ preference_distance + distance_trained_pre
+                2. consistency_post ~ preference_distance + consistency_pre
+               A positive preference_distance effect = worse learning / consistency for letters whose trained color
+               was further from the participant's own preference. Pre-training values are controlled because
+               pre-training choices are closer to the participant's own preference.
+            Descriptive: per-participant Spearman rho (preference_distance x distance_trained_post) and Wilcoxon test vs. 0.
+            Requires dataframe_choose_pairs(), dataframe_subjects_consistency() and consistency_trained_match().
+            Outputs in task-choose_pairs/: yoked_preference_distance_letters.csv, yoked_preference_distance_stats.csv
+            Figure: figures/yoked_preference_distance.pdf
+        '''
+        import statsmodels.formula.api as smf_local
+        out_dir = os.path.join(self.behav_dir, 'task-choose_pairs')
+        names = ['light_blue', 'lime_green', 'magenta', 'dark_red', 'dark_green', 'pink', 'green',
+                 'light_orange', 'purple', 'orange', 'blue', 'yellow', 'teal']
+        rgb = np.array([[0, 163, 228], [161, 199, 70], [183, 61, 160], [181, 44, 67], [16, 114, 86], [237, 114, 162], [58, 175, 75],
+                        [248, 154, 28], [109, 57, 142], [239, 79, 41], [49, 60, 163], [255, 211, 0], [9, 181, 172]])
+        luv = dict(zip(names, rgb2luv((rgb / 255.0).reshape(-1, 1, 3)).reshape(-1, 3)))
+
+        prefs = pd.read_csv(os.path.join(out_dir, 'task-choose_pairs_subjects.csv'))
+        prefs = prefs[(prefs['group'] == 'yoked') & prefs['color_name'].isin(names)][['subject', 'letter', 'color_name']]
+        prefs = prefs.rename(columns={'color_name': 'preferred_color'})
+
+        ch = pd.read_csv(os.path.join(self.behav_dir, 'task-consistency', 'task-consistency_trained_match_choices.csv'))
+        ch = ch[ch['group'] == 'yoked']
+        dt = ch.groupby(['subject', 'letter', 'trained_color', 'session'])['distance_trained'].mean().unstack('session')
+        dt.columns = ['distance_trained_pre', 'distance_trained_post']
+        dt = dt.reset_index()
+
+        cons = pd.read_csv(os.path.join(self.behav_dir, 'task-consistency', 'task-consistency_cieluv_letters.csv'))
+        cons = cons.groupby(['subject', 'letter', 'session'])['distance'].mean().unstack('session')
+        cons.columns = ['consistency_pre', 'consistency_post']
+        cons = cons.reset_index()
+
+        df = dt.merge(prefs, on=['subject', 'letter'], how='inner').merge(cons, on=['subject', 'letter'], how='left')
+        df['preference_distance'] = [np.sqrt(((luv[a] - luv[b]) ** 2).sum()) for a, b in zip(df['preferred_color'], df['trained_color'])]
+        df['same_color'] = (df['preferred_color'] == df['trained_color']).astype(int)
+        df.to_csv(os.path.join(out_dir, 'yoked_preference_distance_letters.csv'), index=False)
+        print('Yoked preference distance: {} participants, {} letters ({:.1f}% letters with the same color)'.format(
+            df['subject'].nunique(), len(df), 100 * df['same_color'].mean()))
+
+        ########## MIXED MODELS ##########
+        rows = []
+        for outcome, pre in [('distance_trained_post', 'distance_trained_pre'), ('consistency_post', 'consistency_pre')]:
+            d = df.dropna(subset=[outcome, pre, 'preference_distance'])
+            fit = smf_local.mixedlm('{} ~ preference_distance + {}'.format(outcome, pre), d, groups=d['subject']).fit(reml=True)
+            ci = fit.conf_int().loc['preference_distance']
+            rows.append({'test': 'mixed model: {} ~ preference_distance + {}'.format(outcome, pre),
+                         'N_participants': d['subject'].nunique(), 'N_letters': len(d),
+                         'b': fit.params['preference_distance'], 'ci_low': ci[0], 'ci_high': ci[1],
+                         'z': fit.tvalues['preference_distance'], 'p': fit.pvalues['preference_distance'],
+                         'b_pre': fit.params[pre], 'p_pre': fit.pvalues[pre]})
+
+        ########## PER-PARTICIPANT SPEARMAN (descriptive) ##########
+        rhos = []
+        for sub, d in df.dropna(subset=['distance_trained_post']).groupby('subject'):
+            if d['preference_distance'].nunique() > 2:
+                rhos.append(stats.spearmanr(d['preference_distance'], d['distance_trained_post'])[0])
+        rhos = np.array(rhos)
+        w = stats.wilcoxon(rhos)
+        rows.append({'test': 'per-participant Spearman: preference_distance x distance_trained_post, Wilcoxon vs 0',
+                     'N_participants': len(rhos), 'N_letters': np.nan, 'b': np.median(rhos), 'ci_low': np.nan, 'ci_high': np.nan,
+                     'z': w.statistic, 'p': w.pvalue, 'b_pre': np.nan, 'p_pre': np.nan})
+        res = pd.DataFrame(rows)
+        res.to_csv(os.path.join(out_dir, 'yoked_preference_distance_stats.csv'), index=False)
+        with pd.option_context('display.width', 200, 'display.max_colwidth', 80):
+            print(res.round(4).to_string(index=False))
+
+        ########## FIGURE: binned preference distance ##########
+        df['bin'] = pd.qcut(df['preference_distance'].rank(method='first'), 4, labels=['Q1 (closest)', 'Q2', 'Q3', 'Q4 (furthest)'])
+        fig, axes = plt.subplots(1, 2, figsize=(6, 2.6))
+        for ax, (pre, post, label) in zip(axes, [('distance_trained_pre', 'distance_trained_post', 'Distance to trained color'),
+                                                 ('consistency_pre', 'consistency_post', 'Consistency (distance)')]):
+            for col, ls, name in [(pre, '--', 'pre'), (post, '-', 'post')]:
+                g = df.groupby('bin', observed=True)[col]
+                ax.errorbar(np.arange(4), g.mean(), yerr=g.sem(), ls=ls, marker='o', ms=3, color='k', label=name)
+            ax.set_xticks(np.arange(4))
+            ax.set_xticklabels(['Q1\n(closest)', 'Q2', 'Q3', 'Q4\n(furthest)'], fontsize=6)
+            ax.set_xlabel('Own preference vs. trained color (CIELUV)')
+            ax.set_ylabel(label)
+            ax.legend(frameon=False, fontsize=6)
+        sns.despine(offset=5)
+        plt.tight_layout()
+        fig.savefig(os.path.join(self.figure_dir, 'yoked_preference_distance.pdf'))
+        print('success: yoked_preference_distance')
+
+
     def plot_choose_pairs(self,):
         # pie charts for frequency of letter-color pairs
         # group by letter and preferred vs. yoked
-        DF = pd.read_csv(os.path.join(self.behav_dir, 'task-choose_pairs', 'task-choose_pairs_subjects.tsv'),sep='\t')
+        DF = pd.read_csv(os.path.join(self.behav_dir, 'task-choose_pairs', 'task-choose_pairs_subjects.csv'))
         DF = DF.loc[:, ~DF.columns.str.contains('^Unnamed')] # remove all unnamed columns
         
         G = pd.DataFrame(DF.groupby(['letter','group','hex_codes','color_name'])['subject'].count())
@@ -1429,6 +1543,125 @@ class higher_level_class(object):
         print('success: plot_anova_consistency')
         
         
+    def consistency_trained_match(self, chance=1/13.):
+        '''Do the consistency-task choices for trained letters match the trained colors, before and after training?
+
+        Notes:
+        ------
+            Input: task-consistency/task-consistency_cieluv_subjects.csv (dataframe_subjects_cieluv()), both choices per letter.
+            Trained letter-color pairs from trained_colors() (own colors file; partner's for yoked).
+            Only trained letters (13 per participant), each trained with one of the 13 training colors.
+            Per choice, in CIELUV:
+                distance_trained = distance to the letter's trained color
+                distance_other   = mean distance to the other 12 training colors (within-participant baseline)
+                match            = the nearest of the 13 training colors is the letter's trained color (chance = 1/13)
+            Per participant and session: proportion of matches (both choices of all 13 letters) and mean distances.
+            Tests (rank-based): match vs chance per session (Wilcoxon signed-rank), post vs pre (Wilcoxon),
+            groups (Mann-Whitney) per session and on the change; distance_trained vs distance_other per session.
+            Note: the preferred group chose their own pairs, so above-chance matching before training is expected there.
+            Outputs in task-consistency/:
+                task-consistency_trained_match_choices.csv (one row per choice)
+                task-consistency_trained_match.csv (one row per participant, wide; JASP input)
+                task-consistency_trained_match_stats.csv
+            Figure: figures/consistency_trained_match.pdf
+        '''
+        out_dir = os.path.join(self.behav_dir, 'task-consistency')
+        choices = pd.read_csv(os.path.join(out_dir, 'task-consistency_cieluv_subjects.csv'))
+
+        # the 13 training colors (same order as in dataframe_choose_pairs())
+        palette = pd.DataFrame({
+            'color_name': ['light_blue', 'lime_green', 'magenta', 'dark_red', 'dark_green', 'pink', 'green',
+                           'light_orange', 'purple', 'orange', 'blue', 'yellow', 'teal'],
+            'r': [0, 161, 183, 181, 16, 237, 58, 248, 109, 239, 49, 255, 9],
+            'g': [163, 199, 61, 44, 114, 114, 175, 154, 57, 79, 60, 211, 181],
+            'b': [228, 70, 160, 67, 86, 162, 75, 28, 142, 41, 163, 0, 172]})
+        pal_luv = rgb2luv((palette[['r', 'g', 'b']].values / 255.0).reshape(-1, 1, 3)).reshape(-1, 3)
+
+        rows = []
+        for subject in np.unique(choices['subject']):
+            trained = self.trained_colors('sub-{}'.format(int(subject)))
+            if trained is None:
+                continue
+            # trained color of each letter -> index in the palette
+            idx = {}
+            for _, t in trained.iterrows():
+                hit = np.where((palette['r'] == round(t['r'])) & (palette['g'] == round(t['g'])) & (palette['b'] == round(t['b'])))[0]
+                if len(hit) == 1:
+                    idx[t['letter']] = hit[0]
+                else:
+                    print('WARNING sub-{} letter {}: trained color {} not in the 13 training colors'.format(int(subject), t['letter'], (t['r'], t['g'], t['b'])))
+            this = choices[(choices['subject'] == subject) & choices['letter'].isin(idx.keys())]
+            for _, c in this.iterrows():
+                d = np.sqrt(((pal_luv - c[['L', 'U', 'V']].values.astype(float)) ** 2).sum(axis=1))  # distance to the 13 colors
+                k = idx[c['letter']]
+                rows.append({'subject': int(subject), 'group': self.group_map[int(subject)], 'session': int(c['session']),
+                             'letter': c['letter'], 'choice': int(c['choice']), 'trained_color': palette['color_name'][k],
+                             'nearest_color': palette['color_name'][int(np.argmin(d))],
+                             'match': int(np.argmin(d) == k),
+                             'distance_trained': d[k],
+                             'distance_other': np.mean(np.delete(d, k))})
+        df = pd.DataFrame(rows)
+        df.to_csv(os.path.join(out_dir, 'task-consistency_trained_match_choices.csv'), index=False)
+
+        ########## PER PARTICIPANT AND SESSION ##########
+        g = df.groupby(['group', 'subject', 'session'])[['match', 'distance_trained', 'distance_other']].mean()
+        wide = g.unstack('session')
+        wide.columns = ['session{}_{}'.format(ses, m) for m, ses in wide.columns]
+        wide = wide.reset_index()
+        wide.to_csv(os.path.join(out_dir, 'task-consistency_trained_match.csv'), index=False)
+
+        ########## TESTS (rank-based) ##########
+        res = []
+        def add(test, sample, n, stat, p, extra=''):
+            res.append({'test': test, 'sample': sample, 'N': n, 'statistic': stat, 'p': p, 'note': extra})
+        samples = [('all', wide)] + [(grp, wide[wide['group'] == grp]) for grp in ['preferred', 'yoked']]
+        for name, w in samples:
+            for ses in [1, 2]:
+                x = w['session{}_match'.format(ses)].dropna()
+                t = stats.wilcoxon(x - chance)
+                add('session {}: match vs chance ({:.3f})'.format(ses, chance), name, len(x), t.statistic, t.pvalue,
+                    'mean = {:.3f}, median = {:.3f}'.format(x.mean(), x.median()))
+                d = w[['session{}_distance_trained'.format(ses), 'session{}_distance_other'.format(ses)]].dropna()
+                t = stats.wilcoxon(d.iloc[:, 0], d.iloc[:, 1])
+                add('session {}: distance trained vs other colors'.format(ses), name, len(d), t.statistic, t.pvalue,
+                    'trained = {:.1f}, other = {:.1f}'.format(d.iloc[:, 0].mean(), d.iloc[:, 1].mean()))
+            p = w[['session1_match', 'session2_match']].dropna()
+            t = stats.wilcoxon(p['session2_match'], p['session1_match'])
+            add('match: post vs pre', name, len(p), t.statistic, t.pvalue,
+                'pre = {:.3f}, post = {:.3f}'.format(p['session1_match'].mean(), p['session2_match'].mean()))
+        for col, label in [('session1_match', 'session 1'), ('session2_match', 'session 2'), ('change', 'change post - pre')]:
+            w = wide.assign(change=wide['session2_match'] - wide['session1_match'])
+            a, b = w.loc[w['group'] == 'preferred', col].dropna(), w.loc[w['group'] == 'yoked', col].dropna()
+            t = stats.mannwhitneyu(a, b)
+            add('match {}: preferred vs yoked (Mann-Whitney)'.format(label), 'groups', len(a) + len(b), t.statistic, t.pvalue,
+                'preferred = {:.3f}, yoked = {:.3f}'.format(a.mean(), b.mean()))
+        res = pd.DataFrame(res)
+        res.to_csv(os.path.join(out_dir, 'task-consistency_trained_match_stats.csv'), index=False)
+        with pd.option_context('display.width', 200, 'display.max_colwidth', 60):
+            print(res.round(4).to_string(index=False))
+
+        ########## FIGURE ##########
+        colors = {'preferred': 'tab:green', 'yoked': 'tab:purple'}
+        fig = plt.figure(figsize=(6, 2.5))
+        for i, (m, label) in enumerate([('match', 'Choices matching\ntrained color (%)'), ('distance_trained', 'Distance to\ntrained color')]):
+            ax = fig.add_subplot(1, 2, i + 1)
+            for j, grp in enumerate(['preferred', 'yoked']):
+                w = wide[wide['group'] == grp][['session1_' + m, 'session2_' + m]].dropna() * (100 if m == 'match' else 1)
+                ax.errorbar(np.array([0, 1]) + (j - 0.5) * 0.08, w.mean(), yerr=w.sem(), color=colors[grp], marker='o',
+                            label='{} (N={})'.format(grp, len(w)))
+            if m == 'match':
+                ax.axhline(100 * chance, ls='--', lw=1, color='k')
+            ax.set_xticks([0, 1])
+            ax.set_xticklabels(['Pre', 'Post'])
+            ax.set_xlim([-0.4, 1.4])
+            ax.set_ylabel(label)
+        ax.legend(frameon=False, fontsize=6)
+        sns.despine(offset=10, trim=True)
+        plt.tight_layout()
+        fig.savefig(os.path.join(self.figure_dir, 'consistency_trained_match.pdf'))
+        print('success: consistency_trained_match')
+
+
     def correlation_consistency_iconic_memory(self,):
         ''' Test the correlation in the letter conditions between consistency scores and iconic memory performance 
         
@@ -1565,6 +1798,8 @@ class higher_level_class(object):
             3. Cross-session: consistency post x iconic memory pre, and consistency pre x iconic memory post
                (a correlation here suggests a stable trait rather than a training-related relationship).
             4. Change: (post - pre) consistency x (post - pre) iconic memory.
+            4b. Trained vs. untrained letters: Steiger test of r(consistency, iconic memory) for trained vs. untrained letters,
+                per session (dependent, non-overlapping correlations; planned comparison).
             5. Group: post correlation controlling for group (partial correlation), and per group.
             Output: higher_level/task-consistency/correlation_consistency_iconic_memory_stats.csv
         '''
@@ -1635,6 +1870,17 @@ class higher_level_class(object):
                 r, p = stats.pearsonr(c_post[sel], i_post[sel])
                 add(cond, 'post: {} group only'.format(g), r, p, int(sel.sum()))
 
+        # 4b. trained vs untrained letters, per session (j,k = trained consistency, iconic memory; h,m = untrained)
+        for ses, label in [(0, 'pre'), (1, 'post')]:
+            ct, it = con['trained'][:, ses], im['trained'][:, ses]
+            cu, iu = con['untrained'][:, ses], im['untrained'][:, ses]
+            r_t, r_u = np.corrcoef(ct, it)[0, 1], np.corrcoef(cu, iu)[0, 1]
+            z, p = self.steiger_test(r_t, r_u, np.corrcoef(ct, cu)[0, 1], np.corrcoef(ct, iu)[0, 1],
+                                     np.corrcoef(it, cu)[0, 1], np.corrcoef(it, iu)[0, 1], n)
+            rows.append({'condition': 'trained vs untrained', 'test': '{}: trained vs untrained correlation (Steiger z)'.format(label),
+                         'r': r_t - r_u, 'p': p, 'N': n, 'df': np.nan,
+                         'note': 'z = {:.3f}; r = trained {:.3f} - untrained {:.3f}'.format(z, r_t, r_u)})
+
         res = pd.DataFrame(rows)
 
         # Bonferroni over the 4 main tests (pre/post x trained/untrained, Pearson)
@@ -1695,6 +1941,10 @@ class higher_level_class(object):
                 this_df['correct'] = this_df['correct'].astype(str).str.strip().str.lower().map({'true': 1, '1': 1, '1.0': 1, 'false': 0, '0': 0, '0.0': 0})
                 dfout = pd.concat([dfout, this_df], axis=0)
 
+        if dfout.empty:
+            print('No Stroop data in stream {} (only the behavioral cohort did the Stroop task): Stroop analyses skipped'.format(self.stream))
+            return
+
         ########## COUNT MISSING TRIALS PER SUBJECT ##########
         missing = dfout.groupby(['subject', 'session'])['RT'].apply(lambda x: x.isna().sum()).rename('n_missing_RT')
         missing.to_csv(os.path.join(self.behav_dir, 'task-stroop', 'task-stroop_missing.csv'))
@@ -1722,6 +1972,9 @@ class higher_level_class(object):
                 task-stroop_trials_excluded.csv (number of trials excluded per participant and session)
         '''
         out_dir = os.path.join(self.behav_dir, 'task-stroop')
+        if not os.path.isfile(os.path.join(out_dir, 'task-stroop_subjects.csv')):
+            print('No Stroop data in stream {}: dataframe_anova_stroop skipped'.format(self.stream))
+            return
         dfin = pd.read_csv(os.path.join(out_dir, 'task-stroop_subjects.csv'))
 
         def to_wide(series):
@@ -1754,6 +2007,9 @@ class higher_level_class(object):
     def plot_anova_stroop(self,):
         # plot the bar graphs for the 2x2 ANOVA (collapse over groups): mean RT on correct trials, complete cases
 
+        if not os.path.isfile(os.path.join(self.behav_dir, 'task-stroop', 'task-stroop_anova.csv')):
+            print('No Stroop data in stream {}: plot_anova_stroop skipped'.format(self.stream))
+            return
         df = pd.read_csv(os.path.join(self.behav_dir, 'task-stroop', 'task-stroop_anova.csv'))
         df = df[['session1_incongruent', 'session1_congruent', 'session2_incongruent', 'session2_congruent']].dropna()
 
@@ -1794,15 +2050,17 @@ class higher_level_class(object):
                 consistency: mean CIELUV distance, average of trained and untrained letters (lower = more consistent)
                 iconic memory: accuracy (%), average of trained and untrained letters
                 Stroop: Stroop effect = incongruent - congruent RT (ms), behavioral cohort only
+                trained-color match: % of consistency choices for trained letters matching the trained color (consistency_trained_match())
                 reading amount: word count (1000s of words), no pre/post
             All tests are rank-based, so single extreme values (e.g. sub-334's post-training Stroop effect) cannot dominate.
-            1. Rank-based regression per task and qualia measure: rank(post) ~ rank(pre) + rank(qualia) + group
+            Predictors: vividness (main), PA score (exploratory), reading amount (words read, 1000s).
+            1. Rank-based regression per task and predictor: rank(post) ~ rank(pre) + rank(predictor) + group
                (group effect-coded: preferred = +0.5, yoked = -0.5; ranks within the participants of that model).
-               The qualia term is the test: does the color experience predict post-training performance beyond
-               pre-training performance? Reported as a partial Spearman correlation (qualia x post, controlling for
-               pre and group), with t, df and p of the qualia term.
+               The predictor term is the test: does the color experience (or reading amount) predict post-training
+               performance beyond pre-training performance? Reported as a partial Spearman correlation (predictor x post,
+               controlling for pre and group), with t, df and p of the predictor term.
                Each model uses all participants with complete data for that task (pairwise N).
-               FDR correction (Benjamini-Hochberg) over the 6 tests (3 tasks x 2 qualia measures).
+               FDR correction (Benjamini-Hochberg) over the 12 tests (4 tasks x 3 predictors).
             2. Descriptive: Spearman correlation matrix of all variables, pairwise N, FDR over all pairs.
             Outputs in higher_level/task-questionnaires/:
                 qualia_cognitive_regressions.csv, qualia_cognitive_correlations.csv, qualia_cognitive_data.csv
@@ -1827,23 +2085,32 @@ class higher_level_class(object):
                           ['session1_trained', 'session1_untrained'], ['session2_trained', 'session2_untrained'], 'consistency')
         icon = task_table(os.path.join(self.behav_dir, 'task-iconic_memory', 'task-iconic_memory_anova.csv'),
                           ['session1_trained', 'session1_untrained'], ['session2_trained', 'session2_untrained'], 'iconic_memory', scale=100)
-        stroop_in = pd.read_csv(os.path.join(self.behav_dir, 'task-stroop', 'task-stroop_anova.csv'))
+        stroop_path = os.path.join(self.behav_dir, 'task-stroop', 'task-stroop_anova.csv')
+        stroop_in = pd.read_csv(stroop_path) if os.path.isfile(stroop_path) else pd.DataFrame(  # no Stroop in the MRI cohort
+            columns=['subject', 'session1_incongruent', 'session1_congruent', 'session2_incongruent', 'session2_congruent'])
         stroop = pd.DataFrame({'subject': stroop_in['subject'].astype(int),
                                'stroop_pre': (stroop_in['session1_incongruent'] - stroop_in['session1_congruent']) * 1000,
                                'stroop_post': (stroop_in['session2_incongruent'] - stroop_in['session2_congruent']) * 1000})
+        match_in = pd.read_csv(os.path.join(self.behav_dir, 'task-consistency', 'task-consistency_trained_match.csv'))
+        match = pd.DataFrame({'subject': match_in['subject'].astype(int),
+                              'trained_match_pre': match_in['session1_match'] * 100,
+                              'trained_match_post': match_in['session2_match'] * 100})
         wc = pd.read_csv(os.path.join(self.bids_dir, 'phenotype', 'wordcounts.csv'), thousands=',')
         wc['words_k'] = pd.to_numeric(wc['words'].astype(str).str.replace(r'[,\s]', '', regex=True), errors='coerce') / 1000
         wc['subject'] = wc['participant_id'].str.replace('sub-', '').astype(int)
 
-        for t in [cons, icon, stroop, wc[['subject', 'words_k']]]:
+        for t in [cons, icon, stroop, match, wc[['subject', 'words_k']]]:
             df = df.merge(t, on='subject', how='left')
         df['group_c'] = np.where(df['group'] == 'preferred', 0.5, -0.5)
         df.to_csv(os.path.join(out_dir, 'qualia_cognitive_data.csv'), index=False)
 
         tasks = {'consistency': 'Consistency distance (lower = more consistent)',
                  'iconic_memory': 'Iconic memory accuracy (%)',
-                 'stroop': 'Stroop effect (ms)'}
-        qualia = {'vividness': 'main', 'PA_score': 'exploratory'}
+                 'stroop': 'Stroop effect (ms)',
+                 'trained_match': 'Trained-color match (%)'}
+        tasks = {t: lab for t, lab in tasks.items() if df['{}_post'.format(t)].notna().sum() >= 10}  # e.g. no Stroop in the MRI cohort
+        qualia = {'vividness': 'main', 'PA_score': 'exploratory', 'words_k': 'reading amount'}  # predictors
+        predictor_labels = {'vividness': 'Vividness', 'PA_score': 'PA score', 'words_k': 'Words read (k)'}
 
         ########## 1. RANK-BASED REGRESSIONS: rank(post) ~ rank(pre) + rank(qualia) + group ##########
         rows, fits = [], {}
@@ -1867,14 +2134,17 @@ class higher_level_class(object):
         reg = pd.DataFrame(rows)
         reg['p_fdr'] = multipletests(reg['p'], method='fdr_bh')[1]
         reg.to_csv(os.path.join(out_dir, 'qualia_cognitive_regressions.csv'), index=False)
-        print('Rank-based regressions rank(post) ~ rank(pre) + rank(qualia) + group (FDR over {} tests):'.format(len(reg)))
+        print('Rank-based regressions rank(post) ~ rank(pre) + rank(predictor) + group (FDR over {} tests):'.format(len(reg)))
         print(reg[['qualia', 'task', 'N', 'rho_partial', 't', 'df', 'p', 'p_fdr']].round(3).to_string(index=False))
 
         ########## 2. DESCRIPTIVE SPEARMAN MATRIX ##########
         variables = ['vividness', 'PA_score', 'words_k', 'consistency_pre', 'consistency_post',
-                     'iconic_memory_pre', 'iconic_memory_post', 'stroop_pre', 'stroop_post']
+                     'iconic_memory_pre', 'iconic_memory_post', 'stroop_pre', 'stroop_post', 'trained_match_pre', 'trained_match_post']
         labels = ['Vividness', 'PA score', 'Words read (k)', 'Consistency pre', 'Consistency post',
-                  'Iconic memory pre', 'Iconic memory post', 'Stroop pre', 'Stroop post']
+                  'Iconic memory pre', 'Iconic memory post', 'Stroop pre', 'Stroop post', 'Trained match pre', 'Trained match post']
+        keep = [v for v in variables if df[v].notna().sum() >= 10]
+        labels = [lab for v, lab in zip(variables, labels) if v in keep]
+        variables = keep
         pairs = []
         for i, j in itertools.combinations(range(len(variables)), 2):
             d = df[[variables[i], variables[j]]].dropna()
@@ -1896,7 +2166,7 @@ class higher_level_class(object):
                 annot[i, j] = '' if i == j else '{:.2f}{}'.format(R[i, j], stars)
         # lower triangle only: drop the empty first row and last column
         mask = np.triu(np.ones((n, n), dtype=bool))[1:, :-1]
-        fig = plt.figure(figsize=(6.5, 5.5))
+        fig = plt.figure(figsize=(7.5, 6.5))
         ax = fig.add_subplot(111)
         sns.heatmap(R[1:, :-1], mask=mask, annot=annot[1:, :-1], fmt='', annot_kws={'size': 6}, vmin=-1, vmax=1, center=0,
                     cmap=sns.diverging_palette(20, 220, n=200), square=True,
@@ -1907,23 +2177,188 @@ class higher_level_class(object):
         fig.savefig(os.path.join(self.figure_dir, 'qualia_cognitive_correlation_matrix.pdf'))
 
         ########## FIGURE: PARTIAL RANK PLOTS (ranks adjusted for pre and group) ##########
-        fig = plt.figure(figsize=(9, 6))
+        fig = plt.figure(figsize=(3 * len(tasks), 3 * len(qualia)))
         for r_i, q in enumerate(qualia):
             for c_i, task in enumerate(tasks):
                 res_x, res_y = fits[(q, task)]
                 row = reg[(reg['qualia'] == q) & (reg['task'] == task)].iloc[0]
-                ax = fig.add_subplot(2, 3, r_i * 3 + c_i + 1)
+                ax = fig.add_subplot(len(qualia), len(tasks), r_i * len(tasks) + c_i + 1)
                 ax.scatter(res_x, res_y, s=10, color='grey', alpha=0.6)
                 slope = np.polyfit(res_x, res_y, 1)[0]
                 xs = np.array([res_x.min(), res_x.max()])
-                ax.plot(xs, slope * xs, color='green' if q == 'vividness' else 'purple', lw=1.5)
-                ax.set_xlabel('{} rank (adjusted)'.format('Vividness' if q == 'vividness' else 'PA score'))
+                ax.plot(xs, slope * xs, color={'vividness': 'green', 'PA_score': 'purple', 'words_k': 'tab:blue'}[q], lw=1.5)
+                ax.set_xlabel('{} rank (adjusted)'.format(predictor_labels[q]))
                 ax.set_ylabel('{} post rank (adjusted)'.format(tasks[task].split(' (')[0]))
                 ax.set_title('partial rho={:.2f}, p={:.3f}, p_FDR={:.3f}, N={}'.format(row['rho_partial'], row['p'], row['p_fdr'], row['N']), fontsize=7)
         sns.despine(offset=10, trim=True)
         plt.tight_layout()
         fig.savefig(os.path.join(self.figure_dir, 'qualia_cognitive_regressions.pdf'))
         print('success: correlate_variables')
+
+
+    def split_by_qualia(self,):
+        '''Exploratory (post hoc): median splits on vividness and PA score; data for half x group x session ANOVAs (JASP).
+
+        Notes:
+        ------
+            Median split within this stream's participants with questionnaire data:
+                vividness: high = above the median, low = at or below the median
+                PA score:  high (less associator-like) = above the median, low = at or below the median
+            Measures (pre = session 1, post = session 2):
+                consistency: CIELUV distance, average of trained and untrained letters (lower = more consistent)
+                iconic memory: accuracy (%), average of trained and untrained letters
+                Stroop effect: incongruent - congruent RT (ms), behavioral cohort only
+                trained-color match rate (%, trained letters, consistency_trained_match())
+            Statistics are run in JASP: mixed ANOVA per measure and split,
+                between: <score>_half (high/low) x group (preferred/yoked); within: session (pre/post).
+            Balance check: preferred/yoked per half (Fisher's exact test).
+            Outputs in task-questionnaires/:
+                qualia_split_data.csv (one row per participant: halves, group, pre/post per measure; JASP input)
+                qualia_split_balance.csv (median, N per half and group)
+            Figures (Stroop: median and IQR because of one extreme participant; others: mean and SEM; N per panel):
+                figures/qualia_split_prepost.pdf: pre/post per half, separate panels for preferred and yoked
+                figures/qualia_split_effects.pdf: level (mean of pre and post) and change (post - pre) per half x group,
+                                                   with individual participants (the half main effect and half x session interaction)
+        '''
+        out_dir = os.path.join(self.behav_dir, 'task-questionnaires')
+
+        ########## PARTICIPANT TABLE AND SPLITS ##########
+        df = pd.read_csv(os.path.join(out_dir, 'participants_qualia.csv'))
+        df['subject'] = df['participant_id'].str.replace('sub-', '').astype(int)
+        df = df.dropna(subset=['vividness', 'PA_score'])[['subject', 'participant_id', 'group', 'vividness', 'PA_score']]
+
+        splits = {'vividness': 'Vividness', 'PA_score': 'PA score'}
+        balance = []
+        for score in splits:
+            med = df[score].median()
+            df['{}_half'.format(score)] = np.where(df[score] > med, 'high', 'low')
+            tab = pd.crosstab(df['{}_half'.format(score)], df['group']).reindex(index=['high', 'low'], columns=['preferred', 'yoked'], fill_value=0)
+            balance.append({'split': score, 'median': med,
+                            'high_preferred': int(tab.loc['high', 'preferred']), 'high_yoked': int(tab.loc['high', 'yoked']),
+                            'low_preferred': int(tab.loc['low', 'preferred']), 'low_yoked': int(tab.loc['low', 'yoked']),
+                            'p_fisher_group': stats.fisher_exact(tab.values)[1]})
+        balance = pd.DataFrame(balance)
+        balance.to_csv(os.path.join(out_dir, 'qualia_split_balance.csv'), index=False)
+        print('Median splits (low = at or below the median):')
+        print(balance.round(3).to_string(index=False))
+
+        ########## MEASURES: PRE AND POST ##########
+        def average_letters(path, name, scale=1.0):
+            t = pd.read_csv(path)
+            return pd.DataFrame({'subject': t['subject'].astype(int),
+                                 name + '_pre': t[['session1_trained', 'session1_untrained']].mean(axis=1, skipna=False) * scale,
+                                 name + '_post': t[['session2_trained', 'session2_untrained']].mean(axis=1, skipna=False) * scale})
+
+        cons = average_letters(os.path.join(self.behav_dir, 'task-consistency', 'task-consistency_anova.csv'), 'consistency')
+        icon = average_letters(os.path.join(self.behav_dir, 'task-iconic_memory', 'task-iconic_memory_anova.csv'), 'iconic_memory', scale=100)
+        stroop_path = os.path.join(self.behav_dir, 'task-stroop', 'task-stroop_anova.csv')
+        stroop_in = pd.read_csv(stroop_path) if os.path.isfile(stroop_path) else pd.DataFrame(  # no Stroop in the MRI cohort
+            columns=['subject', 'session1_incongruent', 'session1_congruent', 'session2_incongruent', 'session2_congruent'])
+        stroop = pd.DataFrame({'subject': stroop_in['subject'].astype(int),
+                               'stroop_effect_pre': (stroop_in['session1_incongruent'] - stroop_in['session1_congruent']) * 1000,
+                               'stroop_effect_post': (stroop_in['session2_incongruent'] - stroop_in['session2_congruent']) * 1000})
+        match_in = pd.read_csv(os.path.join(self.behav_dir, 'task-consistency', 'task-consistency_trained_match.csv'))
+        match = pd.DataFrame({'subject': match_in['subject'].astype(int),
+                              'trained_match_pre': match_in['session1_match'] * 100,
+                              'trained_match_post': match_in['session2_match'] * 100})
+        for t in [cons, icon, stroop, match]:
+            df = df.merge(t, on='subject', how='left')
+        df.to_csv(os.path.join(out_dir, 'qualia_split_data.csv'), index=False)
+
+        measures = {'consistency': 'Consistency (distance)',
+                    'iconic_memory': 'Iconic memory (%)',
+                    'stroop_effect': 'Stroop effect (ms)',
+                    'trained_match': 'Trained-color match (%)'}
+        measures = {m: lab for m, lab in measures.items() if df[m + '_post'].notna().sum() >= 10}  # e.g. no Stroop in the MRI cohort
+
+        ########## FIGURES ##########
+        # Stroop: median and interquartile range (one extreme participant, sub-334), others: mean +/- SEM
+        def center_and_error(v, m):
+            v = np.asarray(v, dtype=float)
+            if m == 'stroop_effect':
+                q1, med, q3 = np.percentile(v, [25, 50, 75])
+                return med, [[med - q1], [q3 - med]]
+            return v.mean(), [[stats.sem(v)], [stats.sem(v)]]
+        stat_label = lambda m: 'median, IQR' if m == 'stroop_effect' else 'mean, SEM'
+        halves = {'high': 'tab:green', 'low': 'tab:gray'}
+        groups = ['preferred', 'yoked']
+
+        def complete(score, m, h, g):
+            sel = (df['{}_half'.format(score)] == h) & (df['group'] == g)
+            return df[sel][[m + '_pre', m + '_post']].dropna()
+
+        # A: pre/post per half, separate panels for preferred and yoked
+        fig, axes = plt.subplots(len(splits), 2 * len(measures), figsize=(1.7 * 2 * len(measures), 2.6 * len(splits)))
+        for r_i, score in enumerate(splits):
+            for c_i, m in enumerate(measures):
+                pair = axes[r_i, 2 * c_i: 2 * c_i + 2]
+                for k, g in enumerate(groups):
+                    ax = pair[k]
+                    ns = []
+                    for j, (h, color) in enumerate(halves.items()):
+                        w = complete(score, m, h, g)
+                        ns.append(len(w))
+                        pts = [center_and_error(w[col], m) for col in [m + '_pre', m + '_post']]
+                        x = np.array([0, 1]) + (j - 0.5) * 0.06
+                        ax.plot(x, [p[0] for p in pts], color=color, marker='o', ms=3, label='{} {}'.format(h, splits[score]))
+                        for xi, (c, e) in zip(x, pts):
+                            ax.errorbar(xi, c, yerr=e, color=color, lw=1)
+                    ax.set_title('{}\n{} (N high={}, low={})'.format(measures[m], g, ns[0], ns[1]), fontsize=6)
+                    ax.set_xticks([0, 1])
+                    ax.set_xticklabels(['Pre', 'Post'])
+                    ax.set_xlim([-0.4, 1.4])
+                    ax.ticklabel_format(axis='y', style='plain', useOffset=False)
+                    if k == 1:
+                        ax.tick_params(labelleft=False)
+                lims = [min(p.get_ylim()[0] for p in pair), max(p.get_ylim()[1] for p in pair)]
+                for p in pair:
+                    p.set_ylim(lims)
+                pair[0].set_ylabel(stat_label(m), fontsize=6)
+            axes[r_i, -1].legend(frameon=False, fontsize=6, loc='center left', bbox_to_anchor=(1.0, 0.5))
+        sns.despine(offset=5)
+        plt.tight_layout()
+        fig.savefig(os.path.join(self.figure_dir, 'qualia_split_prepost.pdf'), bbox_inches='tight')
+
+        # B: ANOVA effects: level (mean of pre and post) and change (post - pre) per half x group, with individual participants
+        rng = np.random.default_rng(1)
+        cells = [(h, g) for g in groups for h in halves]          # high/low within preferred, then yoked
+        xpos = [0, 1, 2.5, 3.5]
+        fig, axes = plt.subplots(len(splits), 2 * len(measures), figsize=(1.9 * 2 * len(measures), 2.6 * len(splits)))
+        for r_i, score in enumerate(splits):
+            for c_i, m in enumerate(measures):
+                for k, (effect, label) in enumerate([('level', 'Level (mean of pre, post)'), ('change', 'Change (post - pre)')]):
+                    ax = axes[r_i, 2 * c_i + k]
+                    values = {}
+                    for h, g in cells:
+                        w = complete(score, m, h, g)
+                        values[(h, g)] = (w[m + '_pre'] + w[m + '_post']) / 2 if effect == 'level' else w[m + '_post'] - w[m + '_pre']
+                    # Stroop: y-axis limited to the 2nd-98th percentile; points beyond are drawn at the edge as triangles
+                    allv = pd.concat(values.values())
+                    lo, hi = (np.percentile(allv, [2, 98]) if m == 'stroop_effect' else (allv.min(), allv.max()))
+                    pad = 0.08 * (hi - lo)
+                    lo, hi = lo - pad, hi + pad
+                    for x, cell in zip(xpos, cells):
+                        v = values[cell]
+                        jit = x + rng.uniform(-0.18, 0.18, len(v))
+                        inside = (v >= lo) & (v <= hi)
+                        ax.scatter(jit[inside.values], v[inside], s=4, color=halves[cell[0]], alpha=0.35, lw=0)
+                        ax.scatter(jit[~inside.values], np.clip(v[~inside], lo, hi), s=10, marker='^', color=halves[cell[0]], lw=0)
+                        c, e = center_and_error(v, m)
+                        ax.errorbar(x, c, yerr=e, color='k', marker='o', ms=3, lw=1, zorder=3)
+                    ax.set_ylim([lo, hi])
+                    if effect == 'change':
+                        ax.axhline(0, color='k', lw=0.5, ls=':')
+                    ax.set_xticks(xpos)
+                    ax.set_xticklabels(['high', 'low', 'high', 'low'], fontsize=5)
+                    ax.set_xlabel('preferred        yoked', fontsize=6)
+                    ax.set_title('{}\n{}'.format(measures[m], label), fontsize=6)
+                    ax.ticklabel_format(axis='y', style='plain', useOffset=False)
+                    if k == 0:
+                        ax.set_ylabel('{} split ({})'.format(splits[score], stat_label(m)), fontsize=6)
+        sns.despine(offset=5)
+        plt.tight_layout()
+        fig.savefig(os.path.join(self.figure_dir, 'qualia_split_effects.pdf'), bbox_inches='tight')
+        print('success: split_by_qualia')
 
 
     def define_group_level_rois(self,):

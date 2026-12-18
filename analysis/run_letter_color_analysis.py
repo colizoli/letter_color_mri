@@ -55,8 +55,8 @@ TR = 1.5 # seconds
 # Levels (switch ON/OFF)
 # ----------------------- 
 run_housekeeping    = False   # change file names, move files, etc.
-run_first_level     = True    # concatenate runs, timing files, 1st level GLMs
-run_higher_level    = False   # group-level analyses and statistics
+run_first_level     = False    # concatenate runs, timing files, 1st level GLMs
+run_higher_level    = True   # group-level analyses and statistics
 
 # -----------------------
 # Participants
@@ -125,12 +125,12 @@ if run_first_level:
         ### FIRST LEVEL FOR LOCALIZERS (separate sessions then average in 2nd level)
         # first_level.loc_match_bold()                      # match loc1 and loc2 in nifti file to letters and colors in events files
         # first_level.loc_mask_epi()                        # apply brain mask to localizers
-        first_level.loc_nuisance_regressors()             # volume-based physiological components, motion parameters, cosine (low-fres), and run means
-        first_level.loc_timing_files()                    # timing files for localizers GLM
-        first_level.loc_fsf()                             # generates the first level FSF for the localizers
+        # first_level.loc_nuisance_regressors()             # volume-based physiological components, motion parameters, cosine (low-fres), and run means
+        # first_level.loc_timing_files()                    # timing files for localizers GLM
+        # first_level.loc_fsf()                             # generates the first level FSF for the localizers
         ### RUN FIRST LEVEL FEATS (AS JOBS) ###
         # first_level.loc_fsl_reg_workaround()              # create a "fake" reg folder with identity matrix and standard image = mean_func
-        # first_level.loc_second_level_fsf()                # 2nd level per participant: fixed effects over sessions (localizers)
+        first_level.loc_second_level_fsf()                # 2nd level per participant: fixed effects over sessions (localizers)
         ### RUN SECOND LEVEL FEATS (AS JOBS) ###
         
         ### After group-level FEAT has been run on both localizers (define_group_level_rois() is in the higher-level script) ###
@@ -148,10 +148,16 @@ if run_first_level:
 #   'all'      = full sample, outputs in derivatives/higher_level/stream-all/
 #   'words50k' = participants who read at least 50,000 words (yoked partners kept),
 #                outputs in derivatives/higher_level/stream-words50k/
-behavioral_streams = ['all']  # e.g. ['all', 'words50k', 'words75k'] to run all
+#   'words75k' = participants who read at least 75,000 words (yoked partners kept),
+#                outputs in derivatives/higher_level/stream-words75k/
+#   'mri'      = MRI cohort only (sub-1xx/2xx), outputs in derivatives/higher_level/stream-mri/
+#                (no Stroop task in this cohort: Stroop steps are skipped)
+#   'behav'    = behavioral cohort only (sub-3xx/4xx), outputs in derivatives/higher_level/stream-behav/
+# Filters can be combined in STREAMS, e.g. 'mri_words50k': {'min_words': 50000, 'cohort': '1'}
+behavioral_streams = ['all', 'words50k', 'words75k', 'mri', 'behav']  # e.g. ['all', 'words50k', 'words75k', 'mri', 'behav'] to run all
 
 if run_higher_level:
-    # fMRI and exclusion criteria: always the full participant list (stream 'all')
+    # fMRI and exclusion criteria: always the full participant list (stream=None: no behavioral stream folders)
     higher_level = letter_color_higher_level.higher_level_class(
             subjects        = participants,
             analysis_dir    = analysis_dir,
@@ -160,7 +166,7 @@ if run_higher_level:
             mask_dir        = mask_dir,
             template_dir    = template_dir,
             TR              = TR, # repetition time in seconds
-            stream          = 'all',
+            stream          = None,
             )
     
     # -----------------------
@@ -243,6 +249,8 @@ if run_higher_level:
         behavior.dataframe_subjects_consistency()         # generates the dataframe for the consistency score all subjects all letters
         behavior.dataframe_anova_consistency()            # generates the dataframe for the ANOVA in JASP
         behavior.plot_anova_consistency()                 # plot ANOVA 2x2 (collapsed over groups)
+        behavior.consistency_trained_match()              # do the choices for trained letters match the trained colors (pre and post)?
+        behavior.yoked_preference_distance()              # exploratory: yoked, does distance between own preference and trained color predict learning?
         
         # -----------------------
         # Stroop effect (cohort behavior)
@@ -256,3 +264,4 @@ if run_higher_level:
         # -----------------------
         behavior.correlation_consistency_iconic_memory()  # test correlation in the letter conditions between consistency scores and iconic memory performance
         behavior.correlate_variables()                    # relationship between color experience and cognitive measures
+        behavior.split_by_qualia()                        # exploratory: median split on vividness / PA score, compare cognitive measures
