@@ -6,9 +6,9 @@ letter_color_common.py
 Created by O.Colizoli, 2026
 Python version 3.9
 
-Shared by letter_color_fmri_group.py (paper 1) and letter_color_behavior.py (papers 1 and 2):
-streams and participant selections (STREAMS), paths, and the final fMRI sample (get_mri_sample()),
-so that the fMRI analyses and the behavior of paper 1 always use the same participants.
+Shared by the imaging modules (letter_color_imaging_subject.py, letter_color_imaging_group.py) and
+letter_color_behavior.py: streams and participant selections (STREAMS), paths, and the fMRI exclusion rules
+(fixed exclusions + head motion; usable localizer sessions), so that every analysis uses the same participants.
 
 Output folders (derivatives/higher_level/), one per paper, one subfolder per participant selection:
     fmri/                  paper 1, shared by all selections: task-motion/ (defines the fMRI sample),
@@ -47,6 +47,51 @@ STREAMS = {
 }
 
 
+# Participants excluded from all fMRI analyses regardless of head motion
+FIXED_FMRI_EXCLUSIONS = ('sub-127',)
+
+
+def fmri_excluded_subjects(deriv_dir, excluded=FIXED_FMRI_EXCLUSIONS):
+    """Participants excluded from the fMRI analyses: fixed exclusions + head-motion exclusions.
+
+    Notes:
+        Single source of the exclusion rule, used by common_class.get_mri_sample() (group level)
+        and imaging_subject_class.motion_excluded() (per participant).
+        Head motion: exclude_subject in higher_level/fmri/task-motion/head_motion_subjects.csv
+        (imaging_group_class.head_motion_summary()).
+    Returns:
+        list of participant IDs
+    """
+    motion = pd.read_csv(os.path.join(str(deriv_dir), 'higher_level', 'fmri', 'task-motion', 'head_motion_subjects.csv'))
+    return list(excluded) + motion.loc[motion['exclude_subject'], 'subject'].tolist()
+
+
+def usable_localizer_sessions(subject, task, deriv_dir):
+    """Sessions in which the localizer of this task ('letters' or 'colors') passed the motion criteria.
+
+    Notes:
+        Single source of this rule, used per participant (imaging_subject_class) and at group level
+        (imaging_group_class.loc_group_level_fsf()).
+        LOC01/LOC02 refer to different localizers depending on acquisition order:
+        the mapping per session comes from loc_match_bold() (sub-xxx_task-xxx_localizer_matching.tsv).
+        Motion flags come from higher_level/fmri/task-motion/head_motion_runs.csv (head_motion_summary()).
+    """
+    deriv_dir = str(deriv_dir)
+    matching = pd.read_csv(os.path.join(deriv_dir, 'first_level', 'task-{}'.format(task), subject,
+                                        '{}_task-{}_localizer_matching.tsv'.format(subject, task)), sep='\t')
+    motion = pd.read_csv(os.path.join(deriv_dir, 'higher_level', 'fmri', 'task-motion', 'head_motion_runs.csv'))
+
+    usable = []
+    for _, row in matching.iterrows():
+        this_run = motion[(motion['subject'] == subject) & (motion['session'] == row['session']) &
+                          (motion['task'] == 'cmrr2isomb4TR1500{}'.format(row[task]))]
+        if len(this_run) == 1 and not this_run['exclude_run'].iloc[0]:
+            usable.append(row['session'])
+        else:
+            print('{} {} {} ({}): excluded (motion or missing)'.format(subject, task, row['session'], row[task]))
+    return usable
+
+
 class common_class(object):
     def __init__(self, subjects, bids_dir, deriv_dir, stream, selection='all'):
         self.subjects_all   = subjects     # everyone (head motion, yoked partners, word count tables)
@@ -75,19 +120,16 @@ class common_class(object):
 
 
 
-    def get_mri_sample(self, excluded=('sub-127',)):
-        """Final MRI sample: MRI cohort minus fixed exclusions and head-motion exclusions.
-        Requires fmri/task-motion/head_motion_subjects.csv (fmri_group_class.head_motion_summary()).
+    def get_mri_sample(self, excluded=FIXED_FMRI_EXCLUSIONS):
+        """Final MRI sample: MRI cohort minus fixed exclusions and head-motion exclusions (fmri_excluded_subjects()).
+        Requires fmri/task-motion/head_motion_subjects.csv (imaging_group_class.head_motion_summary()).
 
         Returns:
             DataFrame with participant_id, group (preferred/yoked) and words (word count).
         """
         df = self.subjects_all[self.subjects_all['mri_cohort'].astype(str) == '1'][['participant_id', 'group']].copy()
-
-        # head-motion exclusions (head_motion_summary())
-        motion = pd.read_csv(os.path.join(self.fmri_dir, 'task-motion', 'head_motion_subjects.csv'))
-        motion_excluded = motion.loc[motion['exclude_subject'], 'subject'].tolist()
-        df = df[~df['participant_id'].isin(list(excluded) + motion_excluded)]
+        all_excluded = fmri_excluded_subjects(self.deriv_dir, excluded)
+        df = df[~df['participant_id'].isin(all_excluded)]
 
         # word counts (covariate)
         wc = pd.read_csv(os.path.join(self.bids_dir, 'phenotype', 'wordcounts.csv'), thousands=',')
@@ -96,7 +138,7 @@ class common_class(object):
 
         df = df.sort_values(['group', 'participant_id']).reset_index(drop=True)
         print('MRI sample: N = {} ({}), excluded: {}'.format(
-            len(df), df['group'].value_counts().to_dict(), list(excluded) + motion_excluded))
+            len(df), df['group'].value_counts().to_dict(), all_excluded))
         return df
 
 

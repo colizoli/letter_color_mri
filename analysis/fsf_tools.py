@@ -6,8 +6,8 @@ Created by O.Colizoli, 2026
 Python version 3.9
 
 Shared helper for writing higher-level FEAT design files (.fsf).
-Used by letter_color_first_level.py (level 2: sessions per participant)
-and letter_color_fmri_group.py (level 3: group).
+Used by letter_color_imaging_subject.py (level 2: sessions per participant)
+and letter_color_imaging_group.py (group localizers, level 3).
 """
 
 def write_higher_level_fsf(fsf_path, output_dir, inputs, ev_names, ev_values, contrasts, mixed_yn, ncopeinputs, group_mem=None, poststats=False):

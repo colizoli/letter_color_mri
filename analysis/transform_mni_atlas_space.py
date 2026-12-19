@@ -266,25 +266,29 @@ def flatten_labels_harvard_oxford():
     ------
         The default atlas from FSL has been transformed to MNI152NlLin6Asym_2mm to match the output from fMRIprep.
         Subcortical atlas has left/right hemispheres as separate ROIs.
+        Use subcortical atlas as brain mask for both atlases (it's larger), to be able to combine into a single dataframe.
     """
-
+    
+    brain_mask_path = os.path.join(mask_dir, 'harvardoxford_MNI152NlLin6Asym_2mm', 'HarvardOxford-{}-maxprob-thr0-2mm.nii.gz'.format('sub'))
+    mask = np.array(nib.load(brain_mask_path).get_fdata(), dtype=bool) # binary mask
+    
+    DFOUT = pd.DataFrame() # 1 file 
     # cortical and subcortical?
     for atlas in ['cort', 'sub']:
-        DFOUT = pd.DataFrame() # 1 file per atlas
     
         ho_labels = os.path.join(mask_dir, 'harvardoxford_MNI152NlLin6Asym_2mm', 'HarvardOxford-{}-maxprob-thr0-2mm.nii.gz'.format(atlas))
         ho_prob = os.path.join(mask_dir, 'harvardoxford_MNI152NlLin6Asym_2mm', 'HarvardOxford-{}-prob-2mm.nii.gz'.format(atlas))
         
         # load 
-        mask        = np.array(nib.load(ho_labels).get_fdata(),dtype=bool) # binary mask
         labels      = np.array(nib.load(ho_labels).get_fdata(),dtype=float) # labels as integers in mask
         probability = np.array(nib.load(ho_prob).get_fdata(),dtype=float) # ROIs in time axis
                     
         # loop through all labels and extract probabilities
         for this_label in np.arange(np.max(labels)):                
             roi = probability[:,:,:,int(this_label)] # time axis for current ROI
-            DFOUT['{}_label_{}'.format(atlas, int(this_label+1))]  = roi[mask] # save probabilities as new column
-        DFOUT.to_csv(os.path.join(mask_dir, 'harvardoxford_MNI152NlLin6Asym_2mm', 'harvardoxford_MNI152NlLin6Asym_{}_2mm_probabilities_flattened.csv'.format(atlas)))
+            DFOUT['{}_label_{}'.format(atlas, int(this_label))]  = roi[mask] # save probabilities as new column
+    DFOUT.to_csv(os.path.join(mask_dir, 'harvardoxford_MNI152NlLin6Asym_2mm', 'harvardoxford_MNI152NlLin6Asym_2mm_probabilities_flattened.csv'))
+    print(DFOUT.shape)
     print('success: flatten_labels_harvard_oxford MNI152NlLin6Asym')
         
         

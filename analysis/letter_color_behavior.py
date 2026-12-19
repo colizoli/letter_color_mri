@@ -61,7 +61,7 @@ class behavior_class(common_class):
         ]
 
         if self.subjects is None:
-            raise FileNotFoundError('Stream {} needs the head motion summary first (run_head_motion in run_first_level.py)'.format(self.stream))
+            raise FileNotFoundError('Stream {} needs the head motion summary first (run_imaging.py, step 2: head motion)'.format(self.stream))
         self.behav_dir = self.out_dir
         sub_dirs = ['task-questionnaires', 'task-iconic_memory', 'task-consistency', 'task-choose_pairs', 'figures']
         if STREAMS[stream][selection].get('cohort') != '1':
@@ -734,7 +734,7 @@ class behavior_class(common_class):
         DFOUT['group'] = DFOUT['subject'].map(self.group_map) # preferred / yoked
         
         ########## ADD UNIQUE IDENTIFIERS FOR EACH COLOR ##########
-        # copied from first_level.rsa_combine_events()
+        # copied from imaging_subject_class.rsa_combine_events()
         rgb_codes = [
             (DFOUT['r'] == 0) & (DFOUT['g'] == 163) & (DFOUT['b'] == 228), # light_blue
             (DFOUT['r'] == 161) & (DFOUT['g'] == 199) & (DFOUT['b'] == 70), # lime_green
