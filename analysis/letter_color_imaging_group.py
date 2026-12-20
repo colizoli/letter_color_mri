@@ -38,6 +38,8 @@ class imaging_group_class(common_class):
 
         # group localizer FEATs in higher_level/fmri/ (loc_group_level_fsf() writes them, define_group_level_rois() reads them)
         self.loc_group_names = {'letters': 'task-letters_symbols-letters', 'colors': 'task-colors'}
+        self.loc_group_contrasts = {'letters': [('letters>symbols', [1]), ('symbols>letters', [-1])],
+                                    'colors': [('colors>black', [1])]}
 
         # rsa letters ev list
         self.ev_labels = [
@@ -302,8 +304,9 @@ class imaging_group_class(common_class):
                 no usable session    -> not included
             FLAME uses the lower-level variances, so level-1 and level-2 inputs can be combined.
             Usable sessions: usable_localizer_sessions() in letter_color_common.py (same rule as the first level).
-            Contrasts: 1 group mean (+), 2 group mean (-). Cluster thresholding Z > 3.1, p < .05
-            (define_group_level_rois() uses cope1.feat/thresh_zstat1).
+            Group contrasts (self.loc_group_contrasts): letters: 1 letters>symbols, 2 symbols>letters (= the negative of
+            the group mean of Letter>Symbol); colors: 1 colors>black. Cluster thresholding Z > 3.1, p < .05
+            (define_group_level_rois() uses cope1.feat/thresh_zstat1, i.e. letters>symbols and colors>black).
             Output: higher_level/fmri/<self.loc_group_names[task]>.gfeat, plus a table of the inputs per participant
                     (higher_level/fmri/task-{task}_group_level_inputs.csv) for the methods.
             An existing .gfeat (e.g. made in the FEAT GUI) is not overwritten: the task is skipped with a message.
@@ -346,7 +349,7 @@ class imaging_group_class(common_class):
             fsf_path = os.path.join(self.fmri_dir, name + '.fsf')
             write_higher_level_fsf(fsf_path, os.path.join(self.fmri_dir, name), inputs,
                                    ev_names=['group_mean'], ev_values=[[1] for _ in inputs],
-                                   contrasts=[('group_mean_pos', [1]), ('group_mean_neg', [-1])],
+                                   contrasts=self.loc_group_contrasts[task],
                                    mixed_yn=2, ncopeinputs=1, poststats=True)
             with open(job_path, 'a') as job:
                 job.write('feat {}\n'.format(fsf_path))
