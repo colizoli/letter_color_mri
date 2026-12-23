@@ -269,13 +269,16 @@ set fmri(fnirt_config) "T1_2_MNI152_2mm"
 
 
 # Number of lower-level copes feeding into higher-level analysis
-set fmri(ncopeinputs) 2
+set fmri(ncopeinputs) 3
 
 # Use lower-level cope 1 for higher-level analysis
 set fmri(copeinput.1) 1
 
 # Use lower-level cope 2 for higher-level analysis
 set fmri(copeinput.2) 1
+
+# Use lower-level cope 3 for higher-level analysis
+set fmri(copeinput.3) 1
 
 # 4D AVW data or FEAT directory (1)
 set feat_files(1) "[$INPUT_FILENAME1]"
