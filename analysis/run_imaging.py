@@ -71,12 +71,12 @@ mri_subjects    = participants[participants['mri_cohort'] == '1']['participant_i
 step1_housekeeping      = False   # (per participant) change file names, move files, delete old output
 step2_head_motion       = False   # (group) head motion summary from fMRIPrep confounds; defines the fMRI sample
 step3_rsa_first_level   = False   # (per participant) RSA task: concatenate runs, events, nuisance, timing files, level-1 FSFs
-step4_loc_first_level   = True   # (per participant) localizers: match, mask, nuisance, timing files, level-1 FSFs
-step5_second_level      = True   # (per participant) level 2 (fixed effects over sessions): RSA 2x2 and localizers
+step4_loc_first_level   = False   # (per participant) localizers: match, mask, nuisance, timing files, level-1 FSFs
+step5_second_level      = False   # (per participant) level 2 (fixed effects over sessions): RSA 2x2 and localizers
 step6_group_localizers  = False   # (group) group localizer FEATs and group-level ROIs (full fMRI sample)
-step7_subject_rois      = False   # (per participant) LSA, V4 and SPL ROIs (top 100 voxels per ROI), voxel counts, ROI z-stats
+step7_subject_rois      = True   # (per participant) LSA, V4, SPL (top 100 voxels) and AG (coordinate) ROIs, voxel counts, ROI z-stats, quality summary
 step8_level3            = False   # (group, per selection) level-3 2x2: groups, word count, PA score, vividness
-step9_extraction        = False   # (group) voxel values for RSA/decoding: whole brain per participant, ROIs per selection
+step9_extraction        = True   # (group) voxel values for RSA/decoding: ROI patterns (fmri/rsa/), whole brain per participant
 step10_dcm              = False   # (per participant) DCM preparation for SPM
 
 # Participant selections within the fMRI sample (STREAMS['fmri'] in letter_color_common.py), steps 8 and 9:
@@ -84,6 +84,9 @@ step10_dcm              = False   # (per participant) DCM preparation for SPM
 #   'words_50k' = fMRI sample, participants who read at least 50,000 words (yoked partners kept)
 #   'words_75k' = fMRI sample, participants who read at least 75,000 words (yoked partners kept)
 selections = ['all',]
+
+# ROI sizes (number of voxels per ROI), steps 7 and 9: 100 = main analysis; 50 and 75 = robustness
+roi_sizes = [100, 75, 50]
 
 # -----------------------
 # Helpers
@@ -173,7 +176,7 @@ if step4_loc_first_level:
         # imaging.loc_timing_files()                    # timing files for localizers GLM
         # imaging.loc_fsf()                             # generates the first level FSF for the localizers (tasks=('letters',) for letters only)
         ### RUN FIRST LEVEL FEATS (AS JOBS) ###
-        imaging.loc_fsl_reg_workaround()              # create a "fake" reg folder with identity matrix and standard image = mean_func
+        # imaging.loc_fsl_reg_workaround()              # create a "fake" reg folder with identity matrix and standard image = mean_func
 
 # -----------------------
 # 5. Level 2: fixed effects over sessions (per participant)
@@ -183,7 +186,7 @@ if step5_second_level:
     for subject in mri_subjects:
         imaging = imaging_subject(subject)
         # imaging.rsa_2x2_second_level_fsf()            # RSA 2x2: ses-mri01, ses-mri02, mean, post>pre (10 copes)
-        imaging.loc_second_level_fsf(tasks=('letters',))                # localizers: subject mean (only if both sessions usable; tasks=('letters',) for letters only)
+        # imaging.loc_second_level_fsf()                # localizers: subject mean (only if both sessions usable; tasks=('letters',) for letters only)
         ### RUN SECOND LEVEL FEATS (AS JOBS) ###
 
 # -----------------------
@@ -191,29 +194,38 @@ if step5_second_level:
 # -----------------------
 if step6_group_localizers:
     imaging_grp = imaging_group('all')
-    imaging_grp.loc_group_level_fsf()                 # group localizer FEATs (skips a .gfeat that exists); jobs/job_loc_group_level.sh
+    # imaging_grp.loc_group_level_fsf()                 # group localizer FEATs (skips a .gfeat that exists); jobs/job_loc_group_level.sh
     ### RUN GROUP LOCALIZER FEATS (AS JOBS) ###
     # imaging_grp.define_group_level_rois()             # NOT USED: ROIs are now individual (step 7); group peaks come from the cluster tables
 
 # -----------------------
 # 7. Per-participant ROIs (per participant, after step 6)
 # -----------------------
+'''
 # ROIs for RSA and DCM (same voxels; van Leeuwen et al., 2011): top 100 voxels of the individual z within
 # a 16 mm sphere around the group peak AND the anatomical mask AND the brain mask (ROI_DEFS in letter_color_imaging_subject.py):
 #   LSA = symbols > letters (letters localizer, cope2) in HO_LOCinf-OFG_L (left HO inferior lateral occipital + occipital fusiform)
 #   V4  = colors > black (colors localizer, cope1) in HO_OFG_R (right HO occipital fusiform)
 #   SPL = letters + symbols > baseline (letters localizer, cope3) in HO_SPL_L, sphere around (-24, -58, 46) (van Leeuwen et al.)
-# All three come from the localizer runs: independent of the RSA task.
+#   AG  = coordinate only (exploratory): 100 voxels nearest (50, -54, 50) in HO_AG_R (Colizoli et al., 2017), no functional selection
+# Each ROI in both hemispheres (LSA_L/R, V4_L/R, SPL_L/R, AG_L/R): group peak of that hemisphere, or the x-mirrored coordinate.
+# Each ROI size in roi_sizes (top N voxels); outputs carry top<N> in their names.
+# LSA, V4 and SPL come from the localizer runs: independent of the RSA task.
+# Inclusion (van Leeuwen et al., 2011): at least 1 voxel with z > 1.64 (p < .05) and the full 100 voxels; 'include' column.
 # Group peaks are read from the group localizer cluster tables (step 6).
 # All functions skip participants excluded from the fMRI analyses (motion_excluded()).
+'''
 if step7_subject_rois:
     # once, for an included participant: make all anatomical masks (ATLAS_MASKS) from Harvard-Oxford and put them on the fMRIPrep grid
-    # imaging_subject(mri_subjects.iloc[0]).make_atlas_masks()
-    for subject in mri_subjects:
-        imaging = imaging_subject(subject)
-        imaging.make_topN_rois()                      # LSA, V4, SPL: top 100 voxels within sphere AND anatomical mask AND brain
-        imaging.count_roi_voxels()                    # voxels per ROI, overlap and peak distance per ROI pair (first_level/all_subjects_voxel_counts.csv)
-        imaging.roi_zstat_summary()                   # z-values, individual peak vs group peak, edge contacts (first_level/all_subjects_roi_zstats.csv)
+    imaging_subject(mri_subjects.iloc[0]).make_atlas_masks()
+    for N in roi_sizes:
+        for subject in mri_subjects:
+            imaging = imaging_subject(subject)
+            imaging.make_topN_rois(N=N)               # LSA, V4, SPL: top N voxels within sphere AND anatomical mask AND brain; AG: nearest N
+            imaging.count_roi_voxels(N=N)             # voxels per ROI, overlap and peak distance per ROI pair (first_level/all_subjects_voxel_counts.csv)
+            imaging.roi_zstat_summary(N=N)            # z-values, individual peak vs group peak, edge contacts, include (first_level/all_subjects_roi_zstats.csv)
+        # after the loop: summary for the methods (fMRI sample) and inclusion per participant x ROI
+        imaging_group('all').roi_quality_summary(N=N) # first_level/roi_quality_summary_top<N>.csv, roi_quality_pairs_top<N>.csv, roi_inclusion_top<N>.csv
 
 # -----------------------
 # 8. Level 3, 2x2 (group, per selection; after step 5)
@@ -231,11 +243,8 @@ if step8_level3:
 # -----------------------
 if step9_extraction:
     imaging_grp = imaging_group('all')
-    # imaging_grp.extract_whole_brain_rsa_letters()     # all voxels per participant (fmri/machine_learning/), full fMRI sample
-    # imaging_grp.add_letter_conditions_whole_brain_rsa_letters()    # add conditions for letters, group, training
-    for selection in selections:
-        imaging_grp = imaging_group(selection)
-        # imaging_grp.extract_voxels_rsa_letters()      # ROI data (V4) of this selection (fmri/<selection>/)
+    for N in roi_sizes:
+        imaging_grp.extract_roi_patterns(N=N)         # RSA: 52 letter z-maps per session in each ROI (both hemispheres) -> fmri/rsa/
 
 # -----------------------
 # 10. DCM preparation (per participant)

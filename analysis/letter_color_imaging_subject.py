@@ -1394,25 +1394,50 @@ class imaging_subject_class(object):
     #   SPL:                     letters + symbols > baseline, left hemisphere (letters localizer, cope3), sphere around the
     #                            fixed coordinate of van Leeuwen et al. (2011) instead of a group peak
     # All three come from the localizer runs, so they are independent of the RSA task (no double dipping).
+    # Both hemispheres per ROI (suffix _L/_R). Original (hypothesis) hemispheres: LSA_L, V4_R, SPL_L, AG_R.
+    # Group-peak ROIs use the largest group cluster in that hemisphere; fixed-coordinate ROIs use the x-mirrored coordinate.
     ROI_DEFS = {
-        'LSA': {'task': 'letters', 'contrast': 2, 'contrast_name': 'symbols>letters', 'hemisphere': 'left',
-                'mask': 'HO_LOCinf-OFG_L', 'group_zstat': 2},
-        'V4':  {'task': 'colors',  'contrast': 1, 'contrast_name': 'colors>black',    'hemisphere': 'right',
-                'mask': 'HO_OFG_R', 'group_zstat': 1},
-        'SPL': {'task': 'letters', 'contrast': 3, 'contrast_name': 'letters+symbols>baseline', 'hemisphere': 'left',
-                'mask': 'HO_SPL_L', 'peak': (-24, -58, 46)},   # left SPL, van Leeuwen et al. (2010, 2011)
+        'LSA_L': {'task': 'letters', 'contrast': 2, 'contrast_name': 'symbols>letters', 'hemisphere': 'left',
+                  'mask': 'HO_LOCinf-OFG_L', 'group_zstat': 2},
+        'LSA_R': {'task': 'letters', 'contrast': 2, 'contrast_name': 'symbols>letters', 'hemisphere': 'right',
+                  'mask': 'HO_LOCinf-OFG_R', 'group_zstat': 2},
+        'V4_L':  {'task': 'colors',  'contrast': 1, 'contrast_name': 'colors>black',    'hemisphere': 'left',
+                  'mask': 'HO_OFG_L', 'group_zstat': 1},
+        'V4_R':  {'task': 'colors',  'contrast': 1, 'contrast_name': 'colors>black',    'hemisphere': 'right',
+                  'mask': 'HO_OFG_R', 'group_zstat': 1},
+        'SPL_L': {'task': 'letters', 'contrast': 3, 'contrast_name': 'letters+symbols>baseline', 'hemisphere': 'left',
+                  'mask': 'HO_SPL_L', 'peak': (-24, -58, 46)},   # left SPL, van Leeuwen et al. (2010, 2011)
+        'SPL_R': {'task': 'letters', 'contrast': 3, 'contrast_name': 'letters+symbols>baseline', 'hemisphere': 'right',
+                  'mask': 'HO_SPL_R', 'peak': (24, -58, 46)},    # mirrored
+        'AG_R':  {'task': 'letters', 'contrast': 3, 'contrast_name': 'letters+symbols>baseline', 'hemisphere': 'right',
+                  'mask': 'HO_AG_R', 'peak': (50, -54, 50),      # right angular gyrus, Colizoli et al. (2017, JoCN): training-related
+                  'selection': 'nearest'},                       # coordinate only: N voxels nearest the peak (z reported, not used)
+        'AG_L':  {'task': 'letters', 'contrast': 3, 'contrast_name': 'letters+symbols>baseline', 'hemisphere': 'left',
+                  'mask': 'HO_AG_L', 'peak': (-50, -54, 50),     # mirrored
+                  'selection': 'nearest'},
     }
+    # Quality criterion for ROIs selected on z (all except 'nearest'), following van Leeuwen et al. (2011, J Neurosci),
+    # who excluded participants without suprathreshold voxels (p < .05 uncorrected) in a region: at least ROI_MIN_SUPRA
+    # voxels with z > ROI_SUPRA_Z, plus the full N voxels (equal ROI size). Participants failing it are excluded from
+    # analyses with that ROI (column 'include' in all_subjects_roi_zstats.csv).
+    ROI_SUPRA_Z = 1.64      # p < .05 one-sided (uncorrected)
+    ROI_MIN_SUPRA = 1
     ROI_RADIUS_MM = 16
     ROI_N = 100
     LOC_GROUP_NAMES = {'letters': 'task-letters_symbols-letters', 'colors': 'task-colors'} # as in imaging_group_class
     # Anatomical masks, all made the same way by make_atlas_masks(): Harvard-Oxford cortical max-probability atlas
     # (thr25, 2 mm), label values (= atlas XML index + 1), restricted to one hemisphere.
-    #   18 = Superior Parietal Lobule; 23 = Lateral Occipital Cortex, inferior division; 40 = Occipital Fusiform Gyrus
+    #   18 = Superior Parietal Lobule; 21 = Angular Gyrus; 23 = Lateral Occipital Cortex, inferior division; 40 = Occipital Fusiform Gyrus
     HO_ATLAS = '/opt/fsl/6.0.6/data/atlases/HarvardOxford/HarvardOxford-cort-maxprob-thr25-2mm.nii.gz'
     ATLAS_MASKS = {
-        'HO_LOCinf-OFG_L': {'labels': (23, 40), 'hemisphere': 'left'},   # LSA search mask
-        'HO_OFG_R':        {'labels': (40,),    'hemisphere': 'right'},  # V4 search mask
-        'HO_SPL_L':        {'labels': (18,),    'hemisphere': 'left'},   # SPL search mask
+        'HO_LOCinf-OFG_L': {'labels': (23, 40), 'hemisphere': 'left'},   # LSA search masks
+        'HO_LOCinf-OFG_R': {'labels': (23, 40), 'hemisphere': 'right'},
+        'HO_OFG_L':        {'labels': (40,),    'hemisphere': 'left'},   # V4 search masks
+        'HO_OFG_R':        {'labels': (40,),    'hemisphere': 'right'},
+        'HO_SPL_L':        {'labels': (18,),    'hemisphere': 'left'},   # SPL search masks
+        'HO_SPL_R':        {'labels': (18,),    'hemisphere': 'right'},
+        'HO_AG_L':         {'labels': (21,),    'hemisphere': 'left'},   # AG (coordinate-only parietal node)
+        'HO_AG_R':         {'labels': (21,),    'hemisphere': 'right'},
     }
 
 
@@ -1498,11 +1523,12 @@ class imaging_subject_class(object):
     def make_topN_rois(self, N=None):
         """Participant ROIs for RSA and DCM: the N voxels with the highest positive individual z
         within the search region (ROI_RADIUS_MM sphere around the group peak AND anatomical mask AND brain mask).
+        ROIs with selection 'nearest' (AG) take the N search-region voxels nearest the peak instead (no functional selection).
 
         Notes:
             LSA: symbols > letters (letters localizer contrast 2) in HO_LOCinf-OFG_L; V4: colors > black in HO_OFG_R;
             SPL: letters + symbols > baseline (letters localizer contrast 3) in HO_SPL_L.
-            See ROI_DEFS above. Output: first_level/task-rsa/sub-xxx/sub-xxx_masks/sub-xxx_roi-{LSA,V4}_top{N}_space-MNI152NLin6Asym_res-2.nii.gz
+            See ROI_DEFS above (both hemispheres). Output: first_level/task-rsa/sub-xxx/sub-xxx_masks/sub-xxx_roi-<ROI>_top{N}_space-MNI152NLin6Asym_res-2.nii.gz
             Skips participants excluded from the fMRI analyses (motion_excluded()).
         """
         if self.motion_excluded():
@@ -1516,17 +1542,24 @@ class imaging_subject_class(object):
                 continue
             zimg = nib.load(zstat_file)
             z = zimg.get_fdata()
-            search, _, _ = self.roi_search_region(roi, zimg)
-            z_search = np.where(search & (z > 0), z, -np.inf)
-            n_sel = min(N, int(np.isfinite(z_search).sum()))
-            if n_sel == 0:
-                print('{} {}: no positive z in the search region, no ROI'.format(self.subject, roi))
-                continue
-            top_idx = np.argsort(z_search, axis=None)[::-1][:n_sel]
+            search, _, xyz = self.roi_search_region(roi, zimg)
+            if d.get('selection') == 'nearest':
+                # coordinate only: the N search-region voxels nearest the peak (stable order for ties)
+                dist = np.where(search, np.linalg.norm(xyz - self.roi_group_peak(roi)[0], axis=-1), np.inf)
+                n_sel = min(N, int(search.sum()))
+                top_idx = np.argsort(dist, axis=None, kind='stable')[:n_sel]
+            else:
+                z_search = np.where(search & (z > 0), z, -np.inf)
+                n_sel = min(N, int(np.isfinite(z_search).sum()))
+                if n_sel == 0:
+                    print('{} {}: no positive z in the search region, no ROI'.format(self.subject, roi))
+                    continue
+                top_idx = np.argsort(z_search, axis=None)[::-1][:n_sel]
             out = np.zeros(z.shape, dtype=np.uint8)
             out.flat[top_idx] = 1
             nib.save(nib.Nifti1Image(out, zimg.affine, zimg.header), self.roi_file(roi, N))
-            print('{} {} ({}): {} voxels, min z = {:.2f} ({})'.format(self.subject, roi, d['contrast_name'], n_sel, z.flat[top_idx].min(), zstat_file))
+            print('{} {} ({}): {} voxels, min z = {:.2f} ({})'.format(self.subject, roi,
+                'nearest to peak' if d.get('selection') == 'nearest' else d['contrast_name'], n_sel, z.flat[top_idx].min(), zstat_file))
         print('success: make_topN_rois {}'.format(self.subject))
 
 
@@ -1534,7 +1567,8 @@ class imaging_subject_class(object):
         """Voxels per ROI, overlap between each pair of ROIs, and the distance between their individual peaks.
 
         Notes:
-            Saved in derivatives/first_level/all_subjects_voxel_counts.csv. Re-running replaces this participant's row.
+            Saved in derivatives/first_level/all_subjects_voxel_counts.csv (column N = ROI size).
+            Re-running replaces this participant's row for this N.
         """
         if self.motion_excluded():
             print('{}: excluded from fMRI analyses, no voxel counts'.format(self.subject))
@@ -1562,7 +1596,7 @@ class imaging_subject_class(object):
         path_df_counts = os.path.join(self.first_level_dir, 'all_subjects_voxel_counts.csv')
         df_counts = pd.read_csv(path_df_counts) if os.path.exists(path_df_counts) else pd.DataFrame()
         if 'subject' in df_counts:
-            df_counts = df_counts[df_counts['subject'] != self.subject]
+            df_counts = df_counts[~((df_counts['subject'] == self.subject) & (df_counts['N'] == N))]   # replace this participant's rows for this N
         df_counts = pd.concat([df_counts, pd.DataFrame([row])], ignore_index=True)
         df_counts.to_csv(path_df_counts, index=False)
         print('success: count_roi_voxels {}'.format(self.subject))
@@ -1575,10 +1609,12 @@ class imaging_subject_class(object):
             One row per participant x ROI in derivatives/first_level/all_subjects_roi_zstats.csv.
             n_search: voxels in the search region; n_positive_in_search: of those, z > 0.
             n_z_above_1.64 (p < .05 one-sided, the threshold of van Leeuwen et al. 2011), 2.3 and 3.1.
+            include / exclude_reason: quality criterion (ROI_MIN_SUPRA voxels z > ROI_SUPRA_Z and N voxels;
+                'nearest' ROIs only need N voxels). A participant without an ROI file has no row for that ROI.
             peak_*: individual peak (max z in ROI); peak_dist_to_group_mm: distance to the group peak.
             edge_*: ROI voxels whose neighbour in that direction is in the brain but outside the search region
                     (medial/lateral per hemisphere, towards / away from x = 0).
-            Re-running replaces this participant's rows.
+            Re-running replaces this participant's rows for this N (column N = ROI size).
         """
         if self.motion_excluded():
             print('{}: excluded from fMRI analyses, no ROI z-stat summary'.format(self.subject))
@@ -1629,15 +1665,29 @@ class imaging_subject_class(object):
                 'peak_x': peak[0], 'peak_y': peak[1], 'peak_z': peak[2],
                 'group_peak_x': group_peak[0], 'group_peak_y': group_peak[1], 'group_peak_z': group_peak[2],
                 'peak_dist_to_group_mm': float(np.linalg.norm(peak - group_peak)),
+                'selection': d.get('selection', 'top_z'),
                 'edge_medial': int(medial.sum()), 'edge_lateral': int(lateral.sum()),
                 'edge_anterior': int(edges['anterior'].sum()), 'edge_posterior': int(edges['posterior'].sum()),
                 'edge_superior': int(edges['superior'].sum()), 'edge_inferior': int(edges['inferior'].sum()),
             })
 
+        # quality criterion (see ROI_MIN_SUPRA): include = full N voxels and enough suprathreshold voxels
+        for r in rows:
+            if r['selection'] == 'nearest':
+                r['include'], r['exclude_reason'] = r['n_voxels'] == N, '' if r['n_voxels'] == N else 'fewer than N voxels'
+                continue
+            reasons = []
+            if r['n_voxels'] < N:
+                reasons.append('fewer than N positive voxels')
+            if r['n_z_above_1.64'] < self.ROI_MIN_SUPRA:
+                reasons.append('no voxels z > {}'.format(self.ROI_SUPRA_Z) if self.ROI_MIN_SUPRA == 1
+                               else 'fewer than {} voxels z > {}'.format(self.ROI_MIN_SUPRA, self.ROI_SUPRA_Z))
+            r['include'], r['exclude_reason'] = len(reasons) == 0, '; '.join(reasons)
+
         path_df = os.path.join(self.first_level_dir, 'all_subjects_roi_zstats.csv')
         df = pd.read_csv(path_df) if os.path.exists(path_df) else pd.DataFrame()
         if 'subject' in df:
-            df = df[df['subject'] != self.subject]
+            df = df[~((df['subject'] == self.subject) & (df['N'] == N))]   # replace this participant's rows for this N
         df = pd.concat([df, pd.DataFrame(rows)], ignore_index=True)
         df.to_csv(path_df, index=False)
         print('success: roi_zstat_summary {}'.format(self.subject))

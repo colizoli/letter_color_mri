@@ -359,6 +359,70 @@ class imaging_group_class(common_class):
         print('success: loc_group_level_fsf (jobs in {})'.format(job_path))
 
 
+    def roi_quality_summary(self, N=100, rois=('V4_R', 'V4_L', 'LSA_L', 'LSA_R', 'SPL_L', 'SPL_R', 'AG_R', 'AG_L')):
+        """Summary of the participant ROIs (step 7) for the methods, one row per ROI, for the fMRI sample of this selection.
+
+        Input:  first_level/all_subjects_roi_zstats.csv and all_subjects_voxel_counts.csv
+                (roi_zstat_summary() and count_roi_voxels() in letter_color_imaging_subject.py)
+        Output (per ROI size N): first_level/roi_quality_summary_top<N>.csv  (one row per ROI)
+                first_level/roi_quality_pairs_top<N>.csv    (one row per ROI pair: overlap, distance between individual peaks)
+                first_level/roi_inclusion_top<N>.csv        (one row per participant: include_<ROI> True/False)
+        Notes:
+            A participant of the sample without a row for an ROI (no ROI file) counts as excluded for that ROI.
+        """
+        sample = self.sample()['participant_id']
+        z = pd.read_csv(os.path.join(self.first_level_dir, 'all_subjects_roi_zstats.csv'))
+        z = z[z['subject'].isin(sample) & (z['N'] == N)]
+        counts = pd.read_csv(os.path.join(self.first_level_dir, 'all_subjects_voxel_counts.csv'))
+        counts = counts[counts['subject'].isin(sample) & (counts['N'] == N)]
+
+        rows, incl = [], pd.DataFrame({'subject': sample.values})
+        for roi in rois:
+            g = z[z['roi'] == roi]
+            if g.empty:
+                continue
+            missing = sorted(set(sample) - set(g['subject']))
+            excluded = sorted(g.loc[~g['include'].astype(bool), 'subject'].tolist() + missing)
+            incl['include_{}'.format(roi)] = ~incl['subject'].isin(excluded)
+            row = {
+                'roi': roi, 'contrast': g['contrast'].iloc[0], 'anatomical_mask': g['anatomical_mask'].iloc[0],
+                'selection': g['selection'].iloc[0], 'N': N,
+                'search_centre_x': g['group_peak_x'].iloc[0], 'search_centre_y': g['group_peak_y'].iloc[0], 'search_centre_z': g['group_peak_z'].iloc[0],
+                'n_sample': len(sample), 'n_with_roi': len(g), 'n_single_session': int((g['zstat_source'] == 'single_session').sum()),
+                'n_full_N': int((g['n_voxels'] == N).sum()),
+                'n_included': len(sample) - len(excluded), 'n_excluded': len(excluded), 'excluded': ' '.join(excluded),
+                'n_search_median': g['n_search'].median(),
+                'z_mean_median': g['z_mean'].median(), 'z_mean_min': g['z_mean'].min(), 'z_mean_max': g['z_mean'].max(),
+                'n_z_above_1.64_median': g['n_z_above_1.64'].median(), 'n_z_above_1.64_min': g['n_z_above_1.64'].min(),
+                'n_all_N_above_1.64': int((g['n_z_above_1.64'] == N).sum()),
+                'peak_dist_to_centre_mean': g['peak_dist_to_group_mm'].mean(), 'peak_dist_to_centre_sd': g['peak_dist_to_group_mm'].std(),
+                'peak_dist_to_centre_max': g['peak_dist_to_group_mm'].max(),
+            }
+            rows.append(row)
+
+        # pairwise overlap and distance between individual peaks
+        pairs = []
+        for i, r1 in enumerate(rois):
+            for r2 in rois[i + 1:]:
+                ov, dist = 'overlap_{}_{}'.format(r1, r2), 'peak_distance_{}_{}_mm'.format(r1, r2)
+                if ov not in counts or dist not in counts:
+                    continue
+                v, dd = counts[ov].dropna(), counts[dist].dropna()
+                pairs.append({'roi_1': r1, 'roi_2': r2, 'n_participants': len(v),
+                              'overlap_voxels_total': v.sum(), 'n_participants_with_overlap': int((v > 0).sum()),
+                              'peak_distance_mean_mm': dd.mean(), 'peak_distance_sd_mm': dd.std(),
+                              'peak_distance_min_mm': dd.min()})
+        pd.DataFrame(pairs).to_csv(os.path.join(self.first_level_dir, 'roi_quality_pairs_top{}.csv'.format(N)), index=False)
+
+        out = os.path.join(self.first_level_dir, 'roi_quality_summary_top{}.csv'.format(N))
+        pd.DataFrame(rows).to_csv(out, index=False)
+        incl.to_csv(os.path.join(self.first_level_dir, 'roi_inclusion_top{}.csv'.format(N)), index=False)
+        print('Saved: {}'.format(out))
+        print('Saved: {}'.format(os.path.join(self.first_level_dir, 'roi_quality_pairs_top{}.csv'.format(N))))
+        print('Saved: {}'.format(os.path.join(self.first_level_dir, 'roi_inclusion_top{}.csv'.format(N))))
+        print('success: roi_quality_summary')
+
+
     def define_group_level_rois(self,):
         """Define the group-level ROIs based on the functional localizer higher-level analysis.
 
@@ -453,155 +517,69 @@ class imaging_group_class(common_class):
         print('success: define_group_level_rois')
 
 
-    def extract_voxels_rsa_letters(self, task='rsa'):
-        """Extract the zstats from the masked voxels for each letter in the oddball task for all participants.
-        
+    def extract_roi_patterns(self, rois=('V4_R', 'V4_L', 'LSA_L', 'LSA_R', 'SPL_L', 'SPL_R', 'AG_R', 'AG_L'), N=100, stat='zstat'):
+        """Voxel patterns of the 52 letter conditions (26 letters in black, 26 in color) in each participant ROI,
+        per session, for the RSA (letter design, unsmoothed; rsa_letters_fsf()).
+
+        Input:  first_level/task-rsa/sub-xxx/sub-xxx_ses-mri0X_task-rsa_space-MNI152NLin6Asym_res-2_letters.feat/stats/<stat>K
+                (contrast K is matched to its condition by name in design.con)
+                first_level/task-rsa/sub-xxx/sub-xxx_masks/sub-xxx_roi-<ROI>_top<N>_space-MNI152NLin6Asym_res-2.nii.gz (step 7)
+                first_level/task-rsa/sub-xxx/sub-xxx_ses-mri0X_task-rsa_run-concat_events.tsv (trained/untrained, color name)
+        Output: higher_level/fmri/rsa/task-rsa_roi-<ROI>_top<N>_patterns_<stat>.csv
+                one row per participant x session x condition; columns subject, group, session, condition, letter,
+                trial_type_color (black/color), trial_type_letter (trained/untrained), color_name, voxel_0 ... voxel_<N-1>
         Notes:
-            Outputs a dataframe with all letters per subject as rows and voxel values as columns. Letter-color pairs included as separate column.
-            For SVM, extract zstats.
-        """        
-        
-        roi = 'roi-colors_top200voxels'
-        stat = 'zstat'
-        
-        df_out = pd.DataFrame() # output tstat dataframe for all subjects
-        for session in ['ses-mri01', 'ses-mri02']:
-            for subject in self.sample()['participant_id']:
-                # where is the mask?
-                mask_path = os.path.join(self.first_level_dir, 'task-rsa', subject, '{}_masks'.format(subject), '{}_{}.nii.gz'.format(subject, roi))
-                mask_data = np.array(nib.load(mask_path).get_fdata(),dtype=bool) # boolean mask
-                # path to first level feat directory
-                this_path = os.path.join(self.first_level_dir, 'task-rsa', subject, '{}_{}_task-rsa_letters.feat'.format(subject, session), 'stats')
-            
-                # 52 EVs alphabet in black, then alphabet in color
-                for ev in np.arange(1,53):
-                    bold = os.path.join(this_path, '{}{}.nii.gz'.format(stat, ev)) 
-                    # statistic
-                    nii = nib.load(bold).get_fdata()[mask_data] # flattens
-                    # temporary DF for concatenation
-                    columns1 = ['subject', 'session', 'ev', 'condition', 'stat']
-                    columns2 = [f'voxel_{i}' for i in range(len(nii))]
-                    columns1.extend(columns2) # extends in place
-                    
-                    this_df = pd.DataFrame(columns = columns1)
-                    
-                    # columns
-                    this_df.loc[0, 'subject']   = subject
-                    this_df.loc[0, 'session']   = session
-                    this_df.loc[0, 'ev']        = ev
-                    this_df.loc[0, 'condition'] = self.ev_labels[ev-1]
-                    this_df.loc[0, 'stat']      = stat
-                    this_df.loc[0, columns2]    = nii
+            Everyone of the fMRI sample with an ROI file is extracted; inclusion per ROI (roi_inclusion_top<N>.csv) is applied
+            on the analysis side (letter_color_rsa.py). Shared by all selections, so written to higher_level/fmri/rsa/.
+        """
+        rsa_dir = os.path.join(self.fmri_dir, 'rsa')
+        os.makedirs(rsa_dir, exist_ok=True)
+        sample = self.sample()
+        tag = 'space-MNI152NLin6Asym_res-2'
 
-                    # concat data frames
-                    df_out = pd.concat([df_out,this_df],axis=0)
-                            
-        df_out.to_csv(os.path.join(self.out_dir, 'extract_voxels_rsa_letters_{}_{}.csv'.format(roi, stat)))
-        print('success: extract_voxels_rsa_letters')
+        def contrast_names(feat_dir):
+            names = {}
+            with open(os.path.join(feat_dir, 'design.con')) as f:
+                for line in f:
+                    if line.startswith('/ContrastName'):
+                        key, _, name = line.strip().partition('\t')
+                        names[name.strip()] = int(key.replace('/ContrastName', ''))
+            return names
 
-
-    def extract_whole_brain_rsa_letters(self, task='rsa'):
-        """Extract the zstats from the WHOLE BRAIN for each letter in the oddball task for all participants.
-        
-        Notes:
-            Outputs a dataframe with all letters per subject as rows and voxel values as columns. Letter-color pairs included as separate column.
-            For SVM, extract zstats.
-        """        
-        
-        # write unix commands to job to run in parallel
-        machine_dir = os.path.join(self.fmri_dir, 'machine_learning')
-        if not os.path.isdir(machine_dir):
-            os.mkdir(machine_dir)
-        
-        # roi = 'harvardoxford_MNI152NLin6Asym_2mm'
-        stat = 'zstat'
-        # make sure to use the same brain mask used in transform_mni_atlas_space.flatten_labels_harvard_oxford.py
-        brain_mask_path = os.path.join(self.mask_dir, 'harvardoxford_MNI152NLin6Asym_2mm', 'HarvardOxford-{}-maxprob-thr0-2mm.nii.gz'.format('sub'))
-        mask_data = np.array(nib.load(brain_mask_path).get_fdata(), dtype=bool) # binary mask
-
-        
-        for subject in self.sample()['participant_id']:
-            df_out = pd.DataFrame() # output tstat dataframe for each subject because of size of dataframe
-            
-            for session in ['ses-mri01', 'ses-mri02']:
-            
-                print(subject)
-                # path to first level feat directory
-                this_path = os.path.join(self.first_level_dir, 'task-rsa', subject, '{}_{}_task-rsa_space-MNI152NLin6Asym_res-2_letters.feat'.format(subject, session), 'stats')
-            
-                # 52 EVs alphabet in black, then alphabet in color
-                for ev in np.arange(1,53):
-
-                    bold = os.path.join(this_path, '{}{}.nii.gz'.format(stat, ev)) 
-                    # statistic
-                    nii = nib.load(bold).get_fdata()[mask_data] # flattens
-
-                    # temporary DF for concatenation
-                    columns1 = ['subject', 'session', 'ev', 'condition', 'stat']
-                    columns2 = [f'voxel_{i}' for i in range(len(nii))]
-                    columns1.extend(columns2) # extends in place
-                    
-                    this_df = pd.DataFrame(columns = columns1)
-                    
-                    # columns
-                    this_df.loc[0, 'subject']   = subject
-                    this_df.loc[0, 'session']   = session
-                    this_df.loc[0, 'ev']        = ev
-                    this_df.loc[0, 'condition'] = self.ev_labels[ev-1]
-                    this_df.loc[0, 'stat']      = stat
-                    this_df.loc[0, columns2]    = nii
-
-                    # concat data frames
-                    df_out = pd.concat([df_out,this_df],axis=0)
-                    print(ev)
-            df_out.to_csv(os.path.join(machine_dir, '{}_extract_voxels_rsa_letters_{}_{}.csv'.format(subject, 'harvardoxford_MNI152NLin6Asym_2mm', stat)), index=False)        
-        print('success: extract_whole_brain_rsa_letters')
+        for roi in rois:
+            rows = []
+            for _, p in sample.iterrows():
+                subject = p['participant_id']
+                subj_dir = os.path.join(self.first_level_dir, 'task-rsa', subject)
+                mask_file = os.path.join(subj_dir, '{}_masks'.format(subject), '{}_roi-{}_top{}_{}.nii.gz'.format(subject, roi, N, tag))
+                if not os.path.exists(mask_file):
+                    print('{} {}: no ROI file, skipped'.format(subject, roi))
+                    continue
+                mask = nib.load(mask_file).get_fdata() > 0
+                for session in ['ses-mri01', 'ses-mri02']:
+                    feat_dir = os.path.join(subj_dir, '{}_{}_task-rsa_{}_letters.feat'.format(subject, session, tag))
+                    names = contrast_names(feat_dir)
+                    missing = [c for c in self.ev_labels if c not in names]
+                    if missing:
+                        raise ValueError('{}: contrasts {} not found in design.con'.format(feat_dir, missing))
+                    events = pd.read_csv(os.path.join(subj_dir, '{}_{}_task-rsa_run-concat_events.tsv'.format(subject, session)), sep='\t')
+                    info = events[['letter', 'trial_type_color', 'trial_type_letter', 'color_name']].drop_duplicates()
+                    for condition in self.ev_labels:
+                        letter, color = condition.split('_')
+                        match = info[(info['letter'] == letter) & (info['trial_type_color'] == color)]
+                        if len(match) != 1:
+                            raise ValueError('{} {}: {} rows in the events file for {}'.format(subject, session, len(match), condition))
+                        img = nib.load(os.path.join(feat_dir, 'stats', '{}{}.nii.gz'.format(stat, names[condition])))
+                        values = img.get_fdata()[mask]
+                        row = {'subject': subject, 'group': p['group'], 'session': session, 'condition': condition,
+                               'letter': letter, 'trial_type_color': color,
+                               'trial_type_letter': match['trial_type_letter'].iloc[0], 'color_name': match['color_name'].iloc[0]}
+                        row.update({'voxel_{}'.format(i): v for i, v in enumerate(values)})
+                        rows.append(row)
+                print('{} {}: extracted'.format(subject, roi))
+            out = os.path.join(rsa_dir, 'task-rsa_roi-{}_top{}_patterns_{}.csv'.format(roi, N, stat))
+            pd.DataFrame(rows).to_csv(out, index=False)
+            print('Saved: {}'.format(out))
+        print('success: extract_roi_patterns')
 
 
-    def add_letter_conditions_whole_brain_rsa_letters(self, ):
-        """Matches the flattened whole brain data to the letter conditions per subject.
-        
-        Notes:
-            Output overwrites the original dataframe with additional columns.
-        """        
-        ###################################       
-        # Put letter conditions, group info into dataframe
-        stat = 'zstat'
-        machine_dir = os.path.join(self.fmri_dir, 'machine_learning')
-                
-        for subject in self.sample()['participant_id']:
-            
-            # load flattened mri data
-            df = pd.read_csv(os.path.join(machine_dir, '{}_extract_voxels_rsa_letters_{}_{}.csv'.format(subject, 'harvardoxford_MNI152NLin6Asym_2mm', stat)))
-            df = df.loc[:, ~df.columns.str.contains('^Unnamed')]
-            if 'color_name' in df.columns.values: # already processed
-                pass
-            else:
-                df.drop('stat', axis=1, inplace=True)
-                # Extract the letter and color condition from the condition column (e.g., "a_black" -> "a")
-                df["letter"] = df["condition"].str.split("_").str[0]
-                df["trial_type_color"] = df["condition"].str.split("_").str[1]
-            
-                # load rsa logfiles per session and concantenate (only load 1 session as stimuli were identical)
-                letters = pd.read_csv(os.path.join(self.first_level_dir, 'task-rsa', subject, '{}_{}_task-rsa_run-concat_events.tsv'.format(subject, 'ses-mri01')) , sep='\t')
-                letters = letters.loc[:, ~letters.columns.str.contains('^Unnamed')]
-
-                # get columns of interest and only unique values (black and color alwasy the same for each letter per subject)
-                letters_subset = letters[['letter', 'trial_type_color', 'trial_type_letter', 'color_name']].drop_duplicates()
-            
-                # Merge on letter + black/color
-                merged = df.merge(letters_subset, on=['letter', 'trial_type_color'], how='left')
-            
-                # add column for group
-                merged['group'] = np.where(merged['subject'].str.extract(r'(\d+)').astype(int)[0] < 200, 1, 2)
-                # move meaningful columns to front
-                cols_to_move = ['group', 'subject', 'session', 'ev', 'condition', 'letter', 'trial_type_letter', 'trial_type_color', 'color_name']
-                new_order = cols_to_move + [col for col in merged.columns if col not in cols_to_move]
-                merged = merged[new_order]
-                                                
-                print(merged.shape)
-                merged.head()       
-                merged.to_csv(os.path.join(machine_dir, '{}_extract_voxels_rsa_letters_{}_{}.csv'.format(subject, 'harvardoxford_MNI152NLin6Asym_2mm', stat)), index=False)
-                print(subject)
-            
-        print('success: add_letter_conditions_whole_brain_rsa_letters')

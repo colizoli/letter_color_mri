@@ -4,7 +4,7 @@
 """
 run_paper1_analysis.py (replaces the behavioral part of run_paper1_fmri.py)
 Created by O.Colizoli
-Last update: 19-12-2026
+Last update: 23-12-2026
 Python version 3.9
 
 Paper 1 (fMRI): how the learned letter-color representation emerges, and its relation to the color experience.
@@ -26,6 +26,7 @@ import pandas as pd
 from IPython import embed as shell # for Oly's debugging only
 # custom analysis scripts
 import letter_color_behavior
+import letter_color_rsa
 
 # -----------------------
 # Paths
@@ -41,13 +42,13 @@ deriv_dir       = os.path.join(home_dir, 'derivatives')      # Processed data, f
 # Participants
 # -----------------------
 participants    = pd.read_csv(os.path.join(bids_dir, 'participants_combined.csv'), dtype=str) # open in textmate, not excel!
-# participants    = pd.read_csv(os.path.join(bids_dir, 'participants_process.csv'), dtype=str) # open in textmate, not excel!
-
-# Participant selections within the fMRI sample (STREAMS['fmri'] in letter_color_common.py),
-# outputs in derivatives/higher_level/fmri/<selection>/:
-#   'all'       = main analysis: the full fMRI sample
-#   'words_50k' = fMRI sample, participants who read at least 50,000 words (yoked partners kept)
-#   'words_75k' = fMRI sample, participants who read at least 75,000 words (yoked partners kept)
+'''
+Participant selections within the fMRI sample (STREAMS['fmri'] in letter_color_common.py),
+outputs in derivatives/higher_level/fmri/<selection>/:
+'all'       = main analysis: the full fMRI sample
+'words_50k' = fMRI sample, participants who read at least 50,000 words (yoked partners kept)
+'words_75k' = fMRI sample, participants who read at least 75,000 words (yoked partners kept)
+'''
 selections = ['all',]
 
 for selection in selections:
@@ -90,5 +91,22 @@ for selection in selections:
     # behavior.consistency_trained_match()              # do the choices for trained letters match the trained colors (pre and post)?
 
     # -----------------------
-    # ROI and decoding read-outs (to come: letter_color_roi_analysis.py, input = tables from run_imaging.py steps 7 and 9)
+    # RSA in the ROIs (input: run_imaging.py step 7 roi_inclusion_top<N>.csv and step 9 extract_roi_patterns())
     # -----------------------
+    for N in [100, 75, 50]:                           # ROI size: 100 = main analysis; 75 and 50 = robustness
+        rsa = letter_color_rsa.rsa_class(
+                subjects        = participants,
+                bids_dir        = bids_dir,
+                deriv_dir       = deriv_dir,
+                selection       = selection,
+                rois            = ('V4_R', 'V4_L', 'LSA_L', 'LSA_R', 'SPL_L', 'SPL_R', 'AG_R', 'AG_L'), # V4_R = hypotheses; others = separate tests
+                N               = N,
+                demean          = True,     # remove the pattern shared by all 52 conditions per session (task-rsa_demeaned_top<N>/); False = raw (task-rsa_top<N>/)
+                )
+        rsa.rsa_similarity()                          # same-letter and condition-pair similarity per participant x session
+        rsa.rsa_tests()                               # training x session tests per ROI and measure; JASP tables
+        rsa.plot_rsa()                                # 4x4 matrices (pre, post, change) and same-letter similarity per ROI
+        rsa.rsa_individual_differences()              # training effect (change, post) vs. word count, PA score, vividness (needs behavior.dataframe_qualia())
+        rsa.plot_individual_differences()             # scatter plots per ROI (same-letter similarity), statistics in each panel
+
+

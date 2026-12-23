@@ -26,19 +26,23 @@ Python 3.9. FSL must be installed and on the path (it is called from the command
 
 ## Files
 
-| File | Contents |
-|---|---|
-| `letter_color_housekeeping.py` | Renaming and moving raw files (run once). |
-| `letter_color_first_level.py` | Per-participant fMRI: concatenating runs, timing files, first-level FEATs, second-level FEATs (sessions per participant) for the RSA 2×2 and the localizers. |
-| `fsf_tools.py` | `write_higher_level_fsf()`: writes FSL higher-level `.fsf` files. Used by the first-level script (level 2) and the fMRI group script (level 3). |
-| `letter_color_common.py` | Shared by both group-level modules: streams and participant selections (`STREAMS`), `select_subjects()`, output paths and `get_mri_sample()` (the final fMRI sample). |
-| `letter_color_fmri_group.py` | fMRI group level (`fmri_group_class`): head motion summary, level-3 FEATs (2×2), group localizer ROIs, voxel extraction for the RSA/decoding analyses. |
-| `letter_color_behavior.py` | Behavioral analyses (`behavior_class`): logfiles and trained letter–color pairs; questionnaire, choose pairs, iconic memory, consistency, trained-color matching, Stroop, correlations, median splits. |
-| `run_first_level.py` | Runs housekeeping, the head motion summary and the per-participant fMRI analyses. |
-| `run_paper1_fmri.py` | Runs the fMRI group level and the behavioral analyses of the fMRI sample (stream `fmri`), once per participant selection. |
-| `run_paper2_memory.py` | Runs the behavioral analyses for paper 2 (stream `memory`), once per participant selection. |
+The code is split into an **imaging** side (everything that reads or writes images, calls FSL/SPM or writes cluster jobs) and an **analysis** side (everything that works on tables). The extracted tables (ROI z-stats, voxel values) are the boundary: the imaging side writes them, the analysis side reads them.
 
-Each run script has ON/OFF switches at the top (`run_housekeeping`, `run_head_motion`, `run_first_level`, `run_fmri_group`, `run_behavior`). Individual functions are switched on or off by commenting lines in or out.
+| File | Side | Contents |
+|---|---|---|
+| `letter_color_common.py` | shared | Streams and participant selections (`STREAMS`), `select_subjects()`, output paths, `get_mri_sample()`, and the shared fMRI rules: `fmri_excluded_subjects()` (fixed + head-motion exclusions) and `usable_localizer_sessions()`. |
+| `fsf_tools.py` | imaging | `write_higher_level_fsf()`: writes FSL higher-level `.fsf` files (level 2, group localizers, level 3). |
+| `letter_color_rsa.py` | analysis | RSA in the ROIs: same-letter black–color similarity (main test) and 4×4 condition-pair similarity, training × session tests, JASP tables, individual differences (word count, PA, vividness), figures (`higher_level/fmri/<selection>/task-rsa_demeaned_top<N>/`). |
+| `add_letters_baseline_contrast.py` | imaging (run once) | Adds contrast 3 `Letter+Symbol>baseline` to the letters localizer level-1 and level-2 templates (needed for the SPL ROI). Keeps the originals as `*_2contrasts.fsf`. |
+| `letter_color_housekeeping.py` | imaging | Renaming, moving and deleting files. |
+| `letter_color_imaging_subject.py` | imaging | Per participant (`imaging_subject_class`, formerly `letter_color_first_level.py`): preparation of the fMRIPrep output, level-1 and level-2 FEATs (RSA task, localizers), per-participant ROIs and ROI z-stats, DCM preparation. |
+| `letter_color_imaging_group.py` | imaging | Across participants (`imaging_group_class`, formerly `letter_color_fmri_group.py`): head motion, group localizer FEATs and ROIs, level-3 FEATs (2×2), voxel extraction for RSA/decoding. |
+| `letter_color_behavior.py` | analysis | Behavioral analyses (`behavior_class`): questionnaire, choose pairs, iconic memory, consistency, trained-color matching, Stroop, correlations, median splits. |
+| `run_imaging.py` | imaging | All imaging steps, numbered in the order they are run (replaces `run_first_level.py` and the fMRI part of `run_paper1_fmri.py`). |
+| `run_paper1_analysis.py` | analysis | Paper 1: behavior of the fMRI sample (stream `fmri`), per selection; later the ROI and decoding read-outs (replaces the behavioral part of `run_paper1_fmri.py`). |
+| `run_paper2_memory.py` | analysis | Paper 2: behavioral analyses (stream `memory`), per selection. |
+
+Each run script has ON/OFF switches at the top (in `run_imaging.py` one per step, all off by default). Individual functions are switched on or off by commenting lines in or out.
 
 ---
 
@@ -104,7 +108,7 @@ Rules:
 - With a word-count threshold, only the low readers themselves are excluded; their yoked partners stay in.
 - Participants without a word count are kept (`no word count (kept)`).
 - Each stream writes `included_participants.csv` with the reason for every exclusion (`read fewer than X words`, `other cohort`, `not in fMRI sample`).
-- All `fmri` selections need `higher_level/fmri/task-motion/head_motion_subjects.csv` (`run_head_motion` in `run_first_level.py`).
+- All `fmri` selections need `higher_level/fmri/task-motion/head_motion_subjects.csv` (`run_imaging.py`, step 2).
 - The `fmri` selections and `memory/cohort_mri/` have no `task-stroop/` folder (MRI cohort only); the Stroop functions are skipped there.
 - FDR corrections (e.g., in `correlate_variables()`) are applied within each selection.
 - Selection keys can be combined to make a new selection, e.g. `'cohort_mri_words_50k': {'cohort': '1', 'min_words': 50000}` in `STREAMS['memory']`.
@@ -113,7 +117,7 @@ Usage:
 
 ```python
 # paper 1
-fmri_group = letter_color_fmri_group.fmri_group_class(subjects=participants, analysis_dir=analysis_dir, bids_dir=bids_dir, deriv_dir=deriv_dir, mask_dir=mask_dir, selection='words_50k')
+imaging_grp = letter_color_imaging_group.imaging_group_class(subjects=participants, analysis_dir=analysis_dir, bids_dir=bids_dir, deriv_dir=deriv_dir, mask_dir=mask_dir, selection='words_50k')
 behavior = letter_color_behavior.behavior_class(subjects=participants, bids_dir=bids_dir, deriv_dir=deriv_dir, stream='fmri', selection='words_50k')
 # paper 2
 behavior = letter_color_behavior.behavior_class(subjects=participants, bids_dir=bids_dir, deriv_dir=deriv_dir, stream='memory', selection='cohort_mri')
@@ -124,30 +128,31 @@ behavior = letter_color_behavior.behavior_class(subjects=participants, bids_dir=
 
 ## Order of running
 
-### 1. First level (`run_first_level.py`)
+### 1. Imaging and paper 1 (`run_imaging.py`, `run_paper1_analysis.py`)
 
-1. Housekeeping (once): `run_housekeeping = True`.
-2. Head motion: `run_head_motion = True` (calls `fmri_group.head_motion_summary()` once for all participants). Run this **before** the first-level RSA and localizer steps: `get_rsa_runs()`, `motion_excluded()`, the localizer functions, `get_mri_sample()` and the `fmri` stream all read `higher_level/fmri/task-motion/`.
-3. First level: `run_first_level = True`. This writes the `.fsf` files and job scripts (`jobs/job_first_level_sub-xxx.sh`); submit the jobs on the cluster.
-4. Second level per participant (sessions): `rsa_2x2_second_level_fsf()` and `loc_second_level_fsf()`. Participants excluded for head motion, or missing `stats/cope1.nii.gz` in either session, are skipped.
+Steps of `run_imaging.py` in order; FEAT jobs are written to `analysis/jobs/` and submitted by hand. Each participant's job file is rewritten once per run of the script, and every per-participant step then appends to it.
 
-### 2. Paper 1 (`run_paper1_fmri.py`)
+| Step | Script | What | Level |
+|---|---|---|---|
+| 1 | `run_imaging.py` | Housekeeping | per participant |
+| 2 | `run_imaging.py` | `head_motion_summary()`: defines the fMRI sample and usable runs/sessions | group |
+| 3 | `run_imaging.py` | RSA task level 1: preparation, letter FSF (unsmoothed) and 2×2 FSF (5 mm); submit jobs; reg workaround | per participant |
+| 4 | `run_imaging.py` | Localizers level 1 (5 mm); submit jobs; reg workaround | per participant |
+| 5 | `run_imaging.py` | Level 2, fixed effects over sessions: RSA 2×2 and localizers; submit jobs | per participant |
+| 6 | `run_imaging.py` | `loc_group_level_fsf()` (submit `job_loc_group_level.sh`), then `define_group_level_rois()` | group, full fMRI sample |
+| 7 | `run_imaging.py` | Per-participant ROIs for RSA and DCM (LSA, V4, SPL, AG, each left and right; top N = 100, 75, 50 voxels in a 16 mm sphere around the group peak, or the published coordinate for SPL/AG): once `make_atlas_masks()` (all anatomical masks from Harvard-Oxford), then `make_topN_rois()`, `count_roi_voxels()`, `roi_zstat_summary()`; after the loop `roi_quality_summary()` (group: `roi_quality_summary_top<N>.csv`, `roi_quality_pairs_top<N>.csv`, `roi_inclusion_top<N>.csv`) | per participant, then group |
+| 8a | `run_paper1_analysis.py` | `dataframe_qualia()` for the selection (PA and vividness scores for level 3) | per selection |
+| 8 | `run_imaging.py` | `rsa_2x2_level3_fsf()`: groups, word count, PA score, vividness (submit `job_rsa_2x2_level3_<selection>.sh`) | group, per selection |
+| 9 | `run_imaging.py` | Extraction: whole brain per participant (`machine_learning/`), ROI voxels per selection | group |
+| 10 | `run_imaging.py` | DCM preparation for SPM | per participant |
+| – | `run_paper1_analysis.py` | Behavior of the fMRI sample; later ROI and decoding read-outs on the tables from steps 7 and 9 | per selection |
 
-Requires the head motion output from `run_first_level.py`. Set `selections` (default `['all', 'words_50k', 'words_75k']`).
+Notes:
+- Steps 3–5 and 7 skip participants excluded from the fMRI analyses where relevant; the rule is `fmri_excluded_subjects()` in `letter_color_common.py`, the same as for the group level (`get_mri_sample()`).
+- Step 6: the group localizers use the full fMRI sample, with level 2 as input when both localizer sessions are usable and the single usable session's level 1 otherwise (`higher_level/fmri/task-{task}_group_level_inputs.csv`). An existing `.gfeat` is not overwritten.
+- Step 8 is the only step on the imaging side that needs output from the analysis side (step 8a).
 
-Shared by all selections (`run_fmri_shared`, run once on the full fMRI sample):
-
-1. Group localizer FEATs, output to `higher_level/fmri/` named `task-letters_symbols-letters.gfeat` and `task-colors.gfeat`.
-2. `define_group_level_rois()`: group-level ROIs from the localizer thresholded z-maps.
-3. Per-participant voxel data: `extract_whole_brain_rsa_letters()`, `add_letter_conditions_whole_brain_rsa_letters()`.
-
-Per selection (`run_fmri_group`, `run_behavior`):
-
-4. `rsa_2x2_level3_fsf()`: level-3 group effects, with and without the word-count covariate (word count demeaned within the selection).
-5. `extract_voxels_rsa_letters()`: ROI data of the selection.
-6. Behavior of the selection: questionnaire, choose pairs and the learning check (consistency, trained-color matching).
-
-### 3. Paper 2 (`run_paper2_memory.py`)
+### 2. Paper 2 (`run_paper2_memory.py`)
 
 Set `selections` (default: all five). For each selection, the script runs:
 
