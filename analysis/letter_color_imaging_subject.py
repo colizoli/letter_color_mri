@@ -829,6 +829,9 @@ class imaging_subject_class(object):
         Notes:
             See rsa_combine_epi()
         """
+        if self.motion_excluded():
+            print('{}: excluded from fMRI analyses, no DCM preparation'.format(self.subject))
+            return
         
         preprocessed_tag = 'space-MNI152NLin6Asym_res-2_desc-preproc_bold'
         
@@ -998,7 +1001,10 @@ class imaging_subject_class(object):
     def get_usable_localizer_sessions(self, task):
         """Sessions in which the localizer of this task ('letters' or 'colors') passed the motion criteria.
         See usable_localizer_sessions() in letter_color_common.py (shared with the group level).
+        Participants excluded from the fMRI analyses (motion_excluded()) have no usable sessions.
         """
+        if self.motion_excluded():
+            return []
         return usable_localizer_sessions(self.subject, task, self.deriv_dir)
 
 
@@ -1093,12 +1099,20 @@ class imaging_subject_class(object):
         print('success: loc_timing_files {}'.format(self.subject))
 
 
-    def loc_fsf(self,):
+    def loc_fsf(self, tasks=('letters', 'colors')):
         """Creates the FSF files for each subject's first level analysis - localizers
         
+        Args:
+            tasks (tuple): localizers to write, e.g. ('letters',) to rerun only the letters localizer.
+
         Notes:
             Run the actual FSF from the command line: feat task-colors_sub-01_ses-01.fsf
+            Letters template has 3 contrasts: Letter>Symbol, Symbol>Letter, Letter+Symbol>baseline
+            (add_letters_baseline_contrast.py).
         """
+        if self.motion_excluded():
+            print('{}: excluded from fMRI analyses, no localizer first level'.format(self.subject))
+            return
         # # contrast conditions
         letters = ['Letter', 'Symbol']
         colors = ['Color', 'Black']
@@ -1107,6 +1121,8 @@ class imaging_subject_class(object):
         conditions = [letters, colors]
 
         for t,task in enumerate(localizers):
+            if task not in tasks:
+                continue
             
             for session in self.get_usable_localizer_sessions(task): # gets sessions
             
@@ -1223,8 +1239,11 @@ class imaging_subject_class(object):
         print('success: loc_fsl_reg_workaround')
         
         
-    def loc_second_level_fsf(self,):
+    def loc_second_level_fsf(self, tasks=('letters', 'colors')):
         """Create the FSF files for each subject's second level analysis (subject mean) - localizers
+
+        Args:
+            tasks (tuple): localizers to write, e.g. ('letters',).
         
         Notes:
             Run the actual FSF from the command line: feat task-colors_sub-01.fsf
@@ -1241,6 +1260,8 @@ class imaging_subject_class(object):
             return
         
         for t,task in enumerate(localizers):
+            if task not in tasks:
+                continue
             if len(self.get_usable_localizer_sessions(task)) < 2:
                 print('{} {}: fewer than 2 usable sessions, no second level (single-session ROI)'.format(self.subject, task))
                 continue
@@ -1313,8 +1334,11 @@ class imaging_subject_class(object):
             coordinates (nearest neighbor) fixes the storage order and grid without moving the mask.
             The fMRIPrep MNI boldref is used as reference; its grid is identical for all participants,
             so this only needs to run once.
-            Output: mask_dir/anatomical/{mask}_MNI152NlLin6Asym.nii.gz
+            Output: mask_dir/anatomical/{mask}_MNI152NLin6Asym.nii.gz
         """
+        if self.motion_excluded():
+            print('{}: excluded from fMRI analyses, no mask transformation (run it for an included participant)'.format(self.subject))
+            return
 
         if masks is None:
             masks = ['OFG', 'OFG_R', 'OFG_L', 'IPLD', 'IPLD_R', 'VOT_L', 'VOT']
@@ -1357,132 +1381,213 @@ class imaging_subject_class(object):
         print('success: transform_atlas_masks_to_mni_bold')
         
         
-    def make_topN_rois(self, N=200):
-        """Define participant-specific ROIs: the N voxels with the highest positive z
-        from the localizer (fixed effects across sessions), within an anatomical mask.
+    # -----------------------
+    # ROIs for RSA and DCM (shared definition)
+    # -----------------------
+    # Replicates the ROI procedure of van Leeuwen et al. (2011, J Neurosci; ROIs from van Leeuwen et al., 2010, PLoS ONE),
+    # with a fixed number of voxels per participant (needed for RSA/decoding):
+    #   search region = sphere of ROI_RADIUS_MM around the group peak  AND  anatomical mask  AND  brain mask
+    #   ROI           = the N voxels with the highest positive individual z in the search region
+    # The group peak is read from the group localizer cluster table (largest cluster in the ROI's hemisphere).
+    #   LSA (letter shape area): symbols > letters, left hemisphere (letters localizer, cope2 / group zstat2)
+    #   V4:                      colors > black, right hemisphere (colors localizer, cope1 / group zstat1)
+    #   SPL:                     letters + symbols > baseline, left hemisphere (letters localizer, cope3), sphere around the
+    #                            fixed coordinate of van Leeuwen et al. (2011) instead of a group peak
+    # All three come from the localizer runs, so they are independent of the RSA task (no double dipping).
+    ROI_DEFS = {
+        'LSA': {'task': 'letters', 'contrast': 2, 'contrast_name': 'symbols>letters', 'hemisphere': 'left',
+                'mask': 'HO_LOCinf-OFG_L', 'group_zstat': 2},
+        'V4':  {'task': 'colors',  'contrast': 1, 'contrast_name': 'colors>black',    'hemisphere': 'right',
+                'mask': 'HO_OFG_R', 'group_zstat': 1},
+        'SPL': {'task': 'letters', 'contrast': 3, 'contrast_name': 'letters+symbols>baseline', 'hemisphere': 'left',
+                'mask': 'HO_SPL_L', 'peak': (-24, -58, 46)},   # left SPL, van Leeuwen et al. (2010, 2011)
+    }
+    ROI_RADIUS_MM = 16
+    ROI_N = 100
+    LOC_GROUP_NAMES = {'letters': 'task-letters_symbols-letters', 'colors': 'task-colors'} # as in imaging_group_class
+    # Anatomical masks, all made the same way by make_atlas_masks(): Harvard-Oxford cortical max-probability atlas
+    # (thr25, 2 mm), label values (= atlas XML index + 1), restricted to one hemisphere.
+    #   18 = Superior Parietal Lobule; 23 = Lateral Occipital Cortex, inferior division; 40 = Occipital Fusiform Gyrus
+    HO_ATLAS = '/opt/fsl/6.0.6/data/atlases/HarvardOxford/HarvardOxford-cort-maxprob-thr25-2mm.nii.gz'
+    ATLAS_MASKS = {
+        'HO_LOCinf-OFG_L': {'labels': (23, 40), 'hemisphere': 'left'},   # LSA search mask
+        'HO_OFG_R':        {'labels': (40,),    'hemisphere': 'right'},  # V4 search mask
+        'HO_SPL_L':        {'labels': (18,),    'hemisphere': 'left'},   # SPL search mask
+    }
+
+
+    def make_atlas_masks(self, masks=None, atlas_file=None):
+        """Make the anatomical masks in ATLAS_MASKS from Harvard-Oxford max-probability labels (one hemisphere each),
+        and put them on the fMRIPrep MNI BOLD grid.
+
+        Args:
+            masks (list): names in ATLAS_MASKS (default: all).
+            atlas_file (str): default HO_ATLAS.
 
         Notes:
-            letters: Letter > Symbol (cope1) within VOT_L
-            colors:  Color > Black (cope1) within OFG, OFG_R, OFG_L
-            Search space = anatomical mask AND the BOLD brain mask of both sessions.
-            Output: first_level/task-rsa/sub-xxx/sub-xxx_masks/sub-xxx_{task}_{mask}_top{N}_space-MNI152NLin6Asym_res-2.nii.gz
+            Check a label at a coordinate with: fslmeants -i <HO_ATLAS> -c x y z --usemm
+            Output: mask_dir/anatomical/{name}.nii.gz (FSL grid) and {name}_MNI152NLin6Asym.nii.gz (BOLD grid,
+            via transform_atlas_masks_to_mni_bold()). Run once, for an included participant.
         """
-        space = 'space-MNI152NLin6Asym_res-2'
-        mask_out_dir = os.path.join(self.first_level_dir, 'task-rsa', self.subject, '{}_masks'.format(self.subject))
-        os.makedirs(mask_out_dir, exist_ok=True)
-
-        # brain mask: voxels with data in both sessions
-        bm = nib.load(os.path.join(self.first_level_dir, 'task-rsa', self.subject,
-            '{}_ses-concat_task-rsa_run-concat_{}_desc-brain_mask.nii.gz'.format(self.subject, space)))
-        brain = bm.get_fdata() > 0
-        affine = bm.affine  # RAS: +i = right (+x), +j = anterior (+y), +k = superior (+z)
-
-        localizers = {
-            'letters': ['VOT_L'],
-            'colors': ['OFG', 'OFG_R', 'OFG_L'],
-        }
-
-        for task, masks in localizers.items():
-            zstat_file = self.get_localizer_zstat(task)
-            if zstat_file is None:
-                print('{} {}: no usable localizer, no ROI'.format(self.subject, task))
-                continue
-            print('{} {} localizer: {}'.format(self.subject, task, zstat_file))
-            zstat = nib.load(zstat_file)
-            z = zstat.get_fdata()
-         
-            for mask in masks:
-                anat = nib.load(os.path.join(self.mask_dir, 'anatomical', '{}_MNI152NLin6Asym.nii.gz'.format(mask))).get_fdata()
-
-                # positive z within anatomical mask and brain
-                z_search = np.where((anat > 0) & (brain > 0) & (z > 0), z, -np.inf)
-                n_sel = min(N, int(np.isfinite(z_search).sum()))
-                top_idx = np.argsort(z_search, axis=None)[::-1][:n_sel]
-
-                roi = np.zeros(z.shape, dtype=np.uint8)
-                roi.flat[top_idx] = 1
-
-                out_file = os.path.join(mask_out_dir, '{}_{}_{}_top{}_{}.nii.gz'.format(self.subject, task, mask, N, space))
-                nib.save(nib.Nifti1Image(roi, zstat.affine, zstat.header), out_file)
-                print('{} {}: {} voxels, min z = {:.2f}'.format(task, mask, n_sel, z.flat[top_idx].min()))
-
-        print('success: make_topN_rois {}'.format(self.subject))
+        if self.motion_excluded():
+            print('{}: excluded from fMRI analyses, run make_atlas_masks() for an included participant'.format(self.subject))
+            return
+        masks = list(self.ATLAS_MASKS) if masks is None else masks
+        atlas_file = self.HO_ATLAS if atlas_file is None else atlas_file
+        img = nib.load(atlas_file)
+        lab = np.asanyarray(img.dataobj)
+        x = nib.affines.apply_affine(img.affine, np.indices(lab.shape).reshape(3, -1).T)[:, 0].reshape(lab.shape)
+        for name in masks:
+            d = self.ATLAS_MASKS[name]
+            mask = np.isin(lab, d['labels']) & ((x < 0) if d['hemisphere'] == 'left' else (x > 0))
+            out_file = os.path.join(self.mask_dir, 'anatomical', '{}.nii.gz'.format(name))
+            nib.save(nib.Nifti1Image(mask.astype(np.uint8), img.affine), out_file)
+            print('{}: labels {} ({} hemisphere), {} voxels. Saved: {}'.format(name, d['labels'], d['hemisphere'], int(mask.sum()), out_file))
+        self.transform_atlas_masks_to_mni_bold(masks=masks)
+        print('success: make_atlas_masks')
 
 
-    def count_roi_voxels(self, N=200):
-        """Count the voxels in each ROI and the overlap between letter and color ROIs.
-
-        Notes:
-            Saved in derivatives/first_level/all_subjects_voxel_counts.csv.
-            Re-running replaces this participant's row.
-        """
-        space = 'space-MNI152NLin6Asym_res-2'
-        mask_out_dir = os.path.join(self.first_level_dir, 'task-rsa', self.subject, '{}_masks'.format(self.subject))
-        rois = {
-            'letters_VOT_L': '{}_letters_VOT_L_top{}_{}.nii.gz',
-            'colors_OFG':    '{}_colors_OFG_top{}_{}.nii.gz',
-            'colors_OFG_R':  '{}_colors_OFG_R_top{}_{}.nii.gz',
-            'colors_OFG_L':  '{}_colors_OFG_L_top{}_{}.nii.gz',
-        }
-        data = {name: nib.load(os.path.join(mask_out_dir, f.format(self.subject, N, space))).get_fdata() > 0
-                for name, f in rois.items()}
-        data['parietal_IPLD_R'] = nib.load(os.path.join(self.mask_dir, 'anatomical', 'IPLD_R_MNI152NLin6Asym.nii.gz')).get_fdata() > 0
-
-        row = {'subject': self.subject}
-        row.update({'voxels_{}'.format(name): int(d.sum()) for name, d in data.items()})
-        for colors in ['colors_OFG', 'colors_OFG_R', 'colors_OFG_L']:
-            row['overlap_letters_VOT_L_{}'.format(colors)] = int((data['letters_VOT_L'] & data[colors]).sum())
-
-        path_df_counts = os.path.join(self.first_level_dir, 'all_subjects_voxel_counts.csv')
-        if os.path.exists(path_df_counts):
-            df_counts = pd.read_csv(path_df_counts)
-            df_counts = df_counts[df_counts['subject'] != self.subject]
-        else:
-            df_counts = pd.DataFrame()
-        df_counts = pd.concat([df_counts, pd.DataFrame([row])], ignore_index=True)
-        df_counts.to_csv(path_df_counts, index=False)
-
-        print('success: count_roi_voxels {}'.format(self.subject))
-            
-            
-    def get_localizer_zstat(self, task):
-        """Localizer z-map: fixed effects (.gfeat) if both sessions usable, else the usable session's .feat."""
+    def get_localizer_zstat(self, task, contrast=1):
+        """Localizer z-map of one contrast: fixed effects (.gfeat copeK.feat) if both sessions usable,
+        else the usable session's .feat (zstatK).
+        Letters: 1 = letters>symbols, 2 = symbols>letters, 3 = letters+symbols>baseline; colors: 1 = colors>black."""
         tag = 'space-MNI152NLin6Asym_res-2_desc-preproc_bold'
         task_dir = os.path.join(self.first_level_dir, 'task-{}'.format(task), self.subject)
         sessions = self.get_usable_localizer_sessions(task)
         if len(sessions) == 2:
-            return os.path.join(task_dir, '{}_task-{}_{}.gfeat'.format(self.subject, task, tag), 'cope1.feat', 'stats', 'zstat1.nii.gz')
+            return os.path.join(task_dir, '{}_task-{}_{}.gfeat'.format(self.subject, task, tag), 'cope{}.feat'.format(contrast), 'stats', 'zstat1.nii.gz')
         if len(sessions) == 1:
-            return os.path.join(task_dir, '{}_{}_task-{}_{}.feat'.format(self.subject, sessions[0], task, tag), 'stats', 'zstat1.nii.gz')
+            return os.path.join(task_dir, '{}_{}_task-{}_{}.feat'.format(self.subject, sessions[0], task, tag), 'stats', 'zstat{}.nii.gz'.format(contrast))
         return None   # no usable localizer
 
 
-    def roi_zstat_summary(self, N=200):
-        """Summarize the localizer z-values in each top-N ROI, plus ROI location and mask-edge contacts.
+    def roi_group_peak(self, roi):
+        """Centre (MNI mm) of the ROI's search sphere: the fixed 'peak' in ROI_DEFS if given (SPL), else the
+        Z-MAX of the largest cluster in the ROI's hemisphere in
+        higher_level/fmri/<group localizer>.gfeat/cope1.feat/cluster_zstat{K}_std.txt."""
+        d = self.ROI_DEFS[roi]
+        if 'peak' in d:
+            return np.array(d['peak'], dtype=float), 'fixed coordinate (ROI_DEFS)'
+        table = os.path.join(self.deriv_dir, 'higher_level', 'fmri', '{}.gfeat'.format(self.LOC_GROUP_NAMES[d['task']]),
+                             'cope1.feat', 'cluster_zstat{}_std.txt'.format(d['group_zstat']))
+        df = pd.read_csv(table, sep='\t')
+        df = df[df['Z-MAX X (mm)'] < 0] if d['hemisphere'] == 'left' else df[df['Z-MAX X (mm)'] > 0]
+        top = df.sort_values('Voxels', ascending=False).iloc[0]
+        return np.array([top['Z-MAX X (mm)'], top['Z-MAX Y (mm)'], top['Z-MAX Z (mm)']], dtype=float), table
 
-        Notes:
-            One row per participant x ROI in derivatives/first_level/all_subjects_roi_zstats.csv.
-            n_positive_in_search: voxels with z > 0 in anatomical mask AND brain mask (max possible ROI size).
-            centroid_*: ROI centre in MNI mm; anat_centroid_*: centre of the anatomical mask.
-            edge_*: number of ROI voxels whose neighbour in that direction is outside the anatomical
-                    mask but inside the brain (i.e., where the mask cuts through cortex).
-                    medial/lateral are defined per hemisphere (towards / away from x = 0).
-            Re-running replaces this participant's rows.
-        """
+
+    def roi_file(self, roi, N=None):
+        N = self.ROI_N if N is None else N
+        return os.path.join(self.first_level_dir, 'task-rsa', self.subject, '{}_masks'.format(self.subject),
+                            '{}_roi-{}_top{}_space-MNI152NLin6Asym_res-2.nii.gz'.format(self.subject, roi, N))
+
+
+    def roi_search_region(self, roi, z_shape_img):
+        """Boolean search region (sphere around group peak AND anatomical mask AND brain mask) on the BOLD grid."""
         space = 'space-MNI152NLin6Asym_res-2'
-        mask_out_dir = os.path.join(self.first_level_dir, 'task-rsa', self.subject, '{}_masks'.format(self.subject))
-        localizers = {'letters': ['VOT_L'], 'colors': ['OFG', 'OFG_R', 'OFG_L']}
-
         bm = nib.load(os.path.join(self.first_level_dir, 'task-rsa', self.subject,
             '{}_ses-concat_task-rsa_run-concat_{}_desc-brain_mask.nii.gz'.format(self.subject, space)))
         brain = bm.get_fdata() > 0
-        affine = bm.affine  # RAS: +i = right (+x), +j = anterior (+y), +k = superior (+z)
+        anat = nib.load(os.path.join(self.mask_dir, 'anatomical', '{}_MNI152NLin6Asym.nii.gz'.format(self.ROI_DEFS[roi]['mask']))).get_fdata() > 0
+        peak, _ = self.roi_group_peak(roi)
+        xyz = nib.affines.apply_affine(bm.affine, np.indices(brain.shape).reshape(3, -1).T).reshape(brain.shape + (3,))
+        sphere = np.linalg.norm(xyz - peak, axis=-1) <= self.ROI_RADIUS_MM
+        return sphere & anat & brain, brain, xyz
+
+
+    def make_topN_rois(self, N=None):
+        """Participant ROIs for RSA and DCM: the N voxels with the highest positive individual z
+        within the search region (ROI_RADIUS_MM sphere around the group peak AND anatomical mask AND brain mask).
+
+        Notes:
+            LSA: symbols > letters (letters localizer contrast 2) in HO_LOCinf-OFG_L; V4: colors > black in HO_OFG_R;
+            SPL: letters + symbols > baseline (letters localizer contrast 3) in HO_SPL_L.
+            See ROI_DEFS above. Output: first_level/task-rsa/sub-xxx/sub-xxx_masks/sub-xxx_roi-{LSA,V4}_top{N}_space-MNI152NLin6Asym_res-2.nii.gz
+            Skips participants excluded from the fMRI analyses (motion_excluded()).
+        """
+        if self.motion_excluded():
+            print('{}: excluded from fMRI analyses, no ROIs'.format(self.subject))
+            return
+        N = self.ROI_N if N is None else N
+        for roi, d in self.ROI_DEFS.items():
+            zstat_file = self.get_localizer_zstat(d['task'], d['contrast'])
+            if zstat_file is None:
+                print('{} {}: no usable {} localizer, no ROI'.format(self.subject, roi, d['task']))
+                continue
+            zimg = nib.load(zstat_file)
+            z = zimg.get_fdata()
+            search, _, _ = self.roi_search_region(roi, zimg)
+            z_search = np.where(search & (z > 0), z, -np.inf)
+            n_sel = min(N, int(np.isfinite(z_search).sum()))
+            if n_sel == 0:
+                print('{} {}: no positive z in the search region, no ROI'.format(self.subject, roi))
+                continue
+            top_idx = np.argsort(z_search, axis=None)[::-1][:n_sel]
+            out = np.zeros(z.shape, dtype=np.uint8)
+            out.flat[top_idx] = 1
+            nib.save(nib.Nifti1Image(out, zimg.affine, zimg.header), self.roi_file(roi, N))
+            print('{} {} ({}): {} voxels, min z = {:.2f} ({})'.format(self.subject, roi, d['contrast_name'], n_sel, z.flat[top_idx].min(), zstat_file))
+        print('success: make_topN_rois {}'.format(self.subject))
+
+
+    def count_roi_voxels(self, N=None):
+        """Voxels per ROI, overlap between each pair of ROIs, and the distance between their individual peaks.
+
+        Notes:
+            Saved in derivatives/first_level/all_subjects_voxel_counts.csv. Re-running replaces this participant's row.
+        """
+        if self.motion_excluded():
+            print('{}: excluded from fMRI analyses, no voxel counts'.format(self.subject))
+            return
+        N = self.ROI_N if N is None else N
+        row = {'subject': self.subject, 'N': N}
+        data, peaks = {}, {}
+        for roi, d in self.ROI_DEFS.items():
+            f = self.roi_file(roi, N)
+            if not os.path.exists(f):
+                row['voxels_{}'.format(roi)] = np.nan
+                continue
+            img = nib.load(f)
+            data[roi] = img.get_fdata() > 0
+            row['voxels_{}'.format(roi)] = int(data[roi].sum())
+            z = nib.load(self.get_localizer_zstat(d['task'], d['contrast'])).get_fdata()
+            peaks[roi] = nib.affines.apply_affine(img.affine, np.unravel_index(np.argmax(np.where(data[roi], z, -np.inf)), z.shape))
+        names = list(self.ROI_DEFS)
+        for i, r1 in enumerate(names):
+            for r2 in names[i + 1:]:
+                both = r1 in data and r2 in data
+                row['overlap_{}_{}'.format(r1, r2)] = int((data[r1] & data[r2]).sum()) if both else np.nan
+                row['peak_distance_{}_{}_mm'.format(r1, r2)] = float(np.linalg.norm(peaks[r1] - peaks[r2])) if both else np.nan
+
+        path_df_counts = os.path.join(self.first_level_dir, 'all_subjects_voxel_counts.csv')
+        df_counts = pd.read_csv(path_df_counts) if os.path.exists(path_df_counts) else pd.DataFrame()
+        if 'subject' in df_counts:
+            df_counts = df_counts[df_counts['subject'] != self.subject]
+        df_counts = pd.concat([df_counts, pd.DataFrame([row])], ignore_index=True)
+        df_counts.to_csv(path_df_counts, index=False)
+        print('success: count_roi_voxels {}'.format(self.subject))
+
+
+    def roi_zstat_summary(self, N=None):
+        """Summarize the localizer z-values in each ROI, plus location, peak and search-region edge contacts.
+
+        Notes:
+            One row per participant x ROI in derivatives/first_level/all_subjects_roi_zstats.csv.
+            n_search: voxels in the search region; n_positive_in_search: of those, z > 0.
+            n_z_above_1.64 (p < .05 one-sided, the threshold of van Leeuwen et al. 2011), 2.3 and 3.1.
+            peak_*: individual peak (max z in ROI); peak_dist_to_group_mm: distance to the group peak.
+            edge_*: ROI voxels whose neighbour in that direction is in the brain but outside the search region
+                    (medial/lateral per hemisphere, towards / away from x = 0).
+            Re-running replaces this participant's rows.
+        """
+        if self.motion_excluded():
+            print('{}: excluded from fMRI analyses, no ROI z-stat summary'.format(self.subject))
+            return
+        N = self.ROI_N if N is None else N
 
         def neighbour(arr, axis, step):
-            """Value of the neighbouring voxel in direction (axis, step) for every voxel."""
             out = np.zeros_like(arr)
-            src = [slice(None)] * 3
-            dst = [slice(None)] * 3
+            src, dst = [slice(None)] * 3, [slice(None)] * 3
             if step > 0:
                 src[axis], dst[axis] = slice(1, None), slice(None, -1)
             else:
@@ -1491,53 +1596,48 @@ class imaging_subject_class(object):
             return out
 
         rows = []
-        for task, masks in localizers.items():
-            zstat_file = self.get_localizer_zstat(task)
-            z = nib.load(zstat_file).get_fdata()
-            for mask in masks:
-                roi = nib.load(os.path.join(mask_out_dir, '{}_{}_{}_top{}_{}.nii.gz'.format(self.subject, task, mask, N, space))).get_fdata() > 0
-                anat = nib.load(os.path.join(self.mask_dir, 'anatomical', '{}_MNI152NLin6Asym.nii.gz'.format(mask))).get_fdata() > 0
-                zr = z[roi]
+        for roi, d in self.ROI_DEFS.items():
+            f = self.roi_file(roi, N)
+            if not os.path.exists(f):
+                continue
+            zstat_file = self.get_localizer_zstat(d['task'], d['contrast'])
+            zimg = nib.load(zstat_file)
+            z = zimg.get_fdata()
+            roi_mask = nib.load(f).get_fdata() > 0
+            search, brain, xyz = self.roi_search_region(roi, zimg)
+            group_peak, _ = self.roi_group_peak(roi)
+            zr = z[roi_mask]
+            c = xyz[roi_mask].mean(axis=0)
+            peak = xyz[np.unravel_index(np.argmax(np.where(roi_mask, z, -np.inf)), z.shape)]
 
-                # location
-                roi_xyz = nib.affines.apply_affine(affine, np.argwhere(roi))
-                anat_xyz = nib.affines.apply_affine(affine, np.argwhere(anat & brain))
-                c, ca = roi_xyz.mean(axis=0), anat_xyz.mean(axis=0)
+            cut = brain & ~search
+            edges = {name: roi_mask & neighbour(cut, axis, step) for name, axis, step in
+                     [('right', 0, 1), ('left', 0, -1), ('anterior', 1, 1), ('posterior', 1, -1), ('superior', 2, 1), ('inferior', 2, -1)]}
+            x = xyz[..., 0]
+            medial = (edges['right'] & (x < 0)) | (edges['left'] & (x > 0))
+            lateral = (edges['left'] & (x < 0)) | (edges['right'] & (x > 0))
 
-                # edge contacts: neighbour outside anatomical mask but inside brain
-                cut = brain & ~anat
-                edges = {}
-                for name, axis, step in [('right', 0, 1), ('left', 0, -1), ('anterior', 1, 1),
-                                         ('posterior', 1, -1), ('superior', 2, 1), ('inferior', 2, -1)]:
-                    edges[name] = roi & neighbour(cut, axis, step)
-                # medial/lateral per hemisphere: left hemisphere (x < 0) -> medial = right
-                x = nib.affines.apply_affine(affine, np.indices(roi.shape).reshape(3, -1).T)[:, 0].reshape(roi.shape)
-                medial = (edges['right'] & (x < 0)) | (edges['left'] & (x > 0))
-                lateral = (edges['left'] & (x < 0)) | (edges['right'] & (x > 0))
-
-                rows.append({
-                    'subject': self.subject, 'task': task, 'roi': mask,
-                    'zstat_source': 'gfeat' if '.gfeat' in zstat_file else 'single_session',
-                    'n_voxels': int(roi.sum()),
-                    'n_positive_in_search': int((anat & brain & (z > 0)).sum()),
-                    'z_min': zr.min(), 'z_max': zr.max(), 'z_mean': zr.mean(),
-                    'z_median': np.median(zr), 'z_sd': zr.std(),
-                    'n_z_above_2.3': int((zr > 2.3).sum()), 'n_z_above_3.1': int((zr > 3.1).sum()),
-                    'centroid_x': c[0], 'centroid_y': c[1], 'centroid_z': c[2],
-                    'anat_centroid_x': ca[0], 'anat_centroid_y': ca[1], 'anat_centroid_z': ca[2],
-                    'shift_anterior_mm': c[1] - ca[1],
-                    'shift_medial_mm': np.abs(ca[0]) - np.abs(c[0]),
-                    'edge_medial': int(medial.sum()), 'edge_lateral': int(lateral.sum()),
-                    'edge_anterior': int(edges['anterior'].sum()), 'edge_posterior': int(edges['posterior'].sum()),
-                    'edge_superior': int(edges['superior'].sum()), 'edge_inferior': int(edges['inferior'].sum()),
-                })
+            rows.append({
+                'subject': self.subject, 'roi': roi, 'task': d['task'], 'contrast': d['contrast_name'],
+                'anatomical_mask': d['mask'], 'N': N,
+                'zstat_source': 'gfeat' if '.gfeat' in zstat_file else 'single_session',
+                'n_voxels': int(roi_mask.sum()), 'n_search': int(search.sum()),
+                'n_positive_in_search': int((search & (z > 0)).sum()),
+                'z_min': zr.min(), 'z_max': zr.max(), 'z_mean': zr.mean(), 'z_median': np.median(zr), 'z_sd': zr.std(),
+                'n_z_above_1.64': int((zr > 1.64).sum()), 'n_z_above_2.3': int((zr > 2.3).sum()), 'n_z_above_3.1': int((zr > 3.1).sum()),
+                'centroid_x': c[0], 'centroid_y': c[1], 'centroid_z': c[2],
+                'peak_x': peak[0], 'peak_y': peak[1], 'peak_z': peak[2],
+                'group_peak_x': group_peak[0], 'group_peak_y': group_peak[1], 'group_peak_z': group_peak[2],
+                'peak_dist_to_group_mm': float(np.linalg.norm(peak - group_peak)),
+                'edge_medial': int(medial.sum()), 'edge_lateral': int(lateral.sum()),
+                'edge_anterior': int(edges['anterior'].sum()), 'edge_posterior': int(edges['posterior'].sum()),
+                'edge_superior': int(edges['superior'].sum()), 'edge_inferior': int(edges['inferior'].sum()),
+            })
 
         path_df = os.path.join(self.first_level_dir, 'all_subjects_roi_zstats.csv')
-        if os.path.exists(path_df):
-            df = pd.read_csv(path_df)
+        df = pd.read_csv(path_df) if os.path.exists(path_df) else pd.DataFrame()
+        if 'subject' in df:
             df = df[df['subject'] != self.subject]
-        else:
-            df = pd.DataFrame()
         df = pd.concat([df, pd.DataFrame(rows)], ignore_index=True)
         df.to_csv(path_df, index=False)
         print('success: roi_zstat_summary {}'.format(self.subject))
@@ -1553,17 +1653,17 @@ class imaging_subject_class(object):
 
             Two-step transformation:
     
-            Step 1: MNI152NlLin6Asym-2mm to T1w space
+            Step 1: MNI152NLin6Asym-2mm to T1w space
             Step 2: T1w to BOLD-2mm space
     
-            Uses _MNI152NlLin6Asym space anatomical images to be consistent with fmriprep output (run transform_mni_atlas_space.py)
+            Uses _MNI152NLin6Asym space anatomical images to be consistent with fmriprep output (run transform_mni_atlas_space.py)
         """       
     
         # for mask in ['letters_VOT_L_topN', 'colors_OFG_R_topN', 'OFG', 'OFG_R', 'OFG_L', 'IPLD_R', 'VOT_L']:
         for mask in ['IPLD_R',]:
     
             ### STEP 1: MNI to T1w ###
-            anat_mask = os.path.join(self.mask_dir, 'anatomical', '{}_MNI152NlLin6Asym.nii.gz'.format(mask))
+            anat_mask = os.path.join(self.mask_dir, 'anatomical', '{}_MNI152NLin6Asym.nii.gz'.format(mask))
             ref_image = os.path.join(self.fmriprep_dir, self.subject, 'anat', '{}_acq-t1mpragesagp2iso10_desc-preproc_T1w.nii.gz'.format(self.subject))
             out_image = os.path.join(self.first_level_dir, 'task-rsa', self.subject, '{}_masks'.format(self.subject), '{}_{}_in_T1w.nii.gz'.format(self.subject, mask))
             transform = os.path.join(self.fmriprep_dir, self.subject, 'anat', '{}_acq-t1mpragesagp2iso10_from-MNI152NLin6Asym_to-T1w_mode-image_xfm.h5'.format(self.subject))

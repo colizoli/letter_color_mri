@@ -4,7 +4,7 @@
 """
 run_imaging.py (replaces run_first_level.py and the fMRI part of run_paper1_fmri.py)
 Created by O.Colizoli
-Last update: 19-12-2026
+Last update: 23-12-2026
 Python version 3.9
 
 Imaging: everything that reads or writes images, calls FSL/SPM or writes cluster jobs (MRI cohort only).
@@ -63,7 +63,6 @@ TR = 1.5 # seconds
 # Participants
 # -----------------------
 participants    = pd.read_csv(os.path.join(bids_dir, 'participants_combined.csv'), dtype=str) # open in textmate, not excel!
-# participants    = pd.read_csv(os.path.join(bids_dir, 'participants_process.csv'), dtype=str) # open in textmate, not excel!
 mri_subjects    = participants[participants['mri_cohort'] == '1']['participant_id']
 
 # -----------------------
@@ -72,10 +71,10 @@ mri_subjects    = participants[participants['mri_cohort'] == '1']['participant_i
 step1_housekeeping      = False   # (per participant) change file names, move files, delete old output
 step2_head_motion       = False   # (group) head motion summary from fMRIPrep confounds; defines the fMRI sample
 step3_rsa_first_level   = False   # (per participant) RSA task: concatenate runs, events, nuisance, timing files, level-1 FSFs
-step4_loc_first_level   = False   # (per participant) localizers: match, mask, nuisance, timing files, level-1 FSFs
-step5_second_level      = False   # (per participant) level 2 (fixed effects over sessions): RSA 2x2 and localizers
+step4_loc_first_level   = True   # (per participant) localizers: match, mask, nuisance, timing files, level-1 FSFs
+step5_second_level      = True   # (per participant) level 2 (fixed effects over sessions): RSA 2x2 and localizers
 step6_group_localizers  = False   # (group) group localizer FEATs and group-level ROIs (full fMRI sample)
-step7_subject_rois      = False   # (per participant) top-N ROIs within the group ROIs, voxel counts, ROI z-stats
+step7_subject_rois      = False   # (per participant) LSA, V4 and SPL ROIs (top 100 voxels per ROI), voxel counts, ROI z-stats
 step8_level3            = False   # (group, per selection) level-3 2x2: groups, word count, PA score, vividness
 step9_extraction        = False   # (group) voxel values for RSA/decoding: whole brain per participant, ROIs per selection
 step10_dcm              = False   # (per participant) DCM preparation for SPM
@@ -172,9 +171,9 @@ if step4_loc_first_level:
         # imaging.loc_mask_epi()                        # apply brain mask to localizers
         # imaging.loc_nuisance_regressors()             # volume-based physiological components, motion parameters, cosine (low-fres), and run means
         # imaging.loc_timing_files()                    # timing files for localizers GLM
-        # imaging.loc_fsf()                             # generates the first level FSF for the localizers
+        # imaging.loc_fsf()                             # generates the first level FSF for the localizers (tasks=('letters',) for letters only)
         ### RUN FIRST LEVEL FEATS (AS JOBS) ###
-        # imaging.loc_fsl_reg_workaround()              # create a "fake" reg folder with identity matrix and standard image = mean_func
+        imaging.loc_fsl_reg_workaround()              # create a "fake" reg folder with identity matrix and standard image = mean_func
 
 # -----------------------
 # 5. Level 2: fixed effects over sessions (per participant)
@@ -184,7 +183,7 @@ if step5_second_level:
     for subject in mri_subjects:
         imaging = imaging_subject(subject)
         # imaging.rsa_2x2_second_level_fsf()            # RSA 2x2: ses-mri01, ses-mri02, mean, post>pre (10 copes)
-        # imaging.loc_second_level_fsf()                # localizers: subject mean (only if both sessions usable)
+        imaging.loc_second_level_fsf(tasks=('letters',))                # localizers: subject mean (only if both sessions usable; tasks=('letters',) for letters only)
         ### RUN SECOND LEVEL FEATS (AS JOBS) ###
 
 # -----------------------
@@ -192,20 +191,29 @@ if step5_second_level:
 # -----------------------
 if step6_group_localizers:
     imaging_grp = imaging_group('all')
-    # imaging_grp.loc_group_level_fsf()                 # group localizer FEATs (skips a .gfeat that exists); jobs/job_loc_group_level.sh
+    imaging_grp.loc_group_level_fsf()                 # group localizer FEATs (skips a .gfeat that exists); jobs/job_loc_group_level.sh
     ### RUN GROUP LOCALIZER FEATS (AS JOBS) ###
-    # imaging_grp.define_group_level_rois()             # group-level ROIs (in mask_dir) from the group localizers, run once
+    # imaging_grp.define_group_level_rois()             # NOT USED: ROIs are now individual (step 7); group peaks come from the cluster tables
 
 # -----------------------
 # 7. Per-participant ROIs (per participant, after step 6)
 # -----------------------
+# ROIs for RSA and DCM (same voxels; van Leeuwen et al., 2011): top 100 voxels of the individual z within
+# a 16 mm sphere around the group peak AND the anatomical mask AND the brain mask (ROI_DEFS in letter_color_imaging_subject.py):
+#   LSA = symbols > letters (letters localizer, cope2) in HO_LOCinf-OFG_L (left HO inferior lateral occipital + occipital fusiform)
+#   V4  = colors > black (colors localizer, cope1) in HO_OFG_R (right HO occipital fusiform)
+#   SPL = letters + symbols > baseline (letters localizer, cope3) in HO_SPL_L, sphere around (-24, -58, 46) (van Leeuwen et al.)
+# All three come from the localizer runs: independent of the RSA task.
+# Group peaks are read from the group localizer cluster tables (step 6).
+# All functions skip participants excluded from the fMRI analyses (motion_excluded()).
 if step7_subject_rois:
+    # once, for an included participant: make all anatomical masks (ATLAS_MASKS) from Harvard-Oxford and put them on the fMRIPrep grid
+    # imaging_subject(mri_subjects.iloc[0]).make_atlas_masks()
     for subject in mri_subjects:
         imaging = imaging_subject(subject)
-        # imaging.transform_atlas_masks_to_mni_bold()   # reorients the Harvard Oxford masks to match the BOLD data in RAS
-        # imaging.make_topN_rois()                      # grab the top N voxels within each anatomical mask per localizer
-        # imaging.count_roi_voxels()                    # counts voxels for each ROI and overlap, outputs in single dataframe in derivatives/first_level
-        # imaging.roi_zstat_summary()                   # localizer z-values in each top-N ROI, ROI location and mask-edge contacts
+        imaging.make_topN_rois()                      # LSA, V4, SPL: top 100 voxels within sphere AND anatomical mask AND brain
+        imaging.count_roi_voxels()                    # voxels per ROI, overlap and peak distance per ROI pair (first_level/all_subjects_voxel_counts.csv)
+        imaging.roi_zstat_summary()                   # z-values, individual peak vs group peak, edge contacts (first_level/all_subjects_roi_zstats.csv)
 
 # -----------------------
 # 8. Level 3, 2x2 (group, per selection; after step 5)
@@ -215,7 +223,7 @@ if step7_subject_rois:
 if step8_level3:
     for selection in selections:
         imaging_grp = imaging_group(selection)
-        # imaging_grp.rsa_2x2_level3_fsf()              # models: groups, word count, PA score, vividness; jobs/job_rsa_2x2_level3_<selection>.sh
+        imaging_grp.rsa_2x2_level3_fsf()              # models: groups, word count, PA score, vividness; jobs/job_rsa_2x2_level3_<selection>.sh
         ### RUN LEVEL-3 FEATS (AS JOBS) ###
 
 # -----------------------

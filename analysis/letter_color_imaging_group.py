@@ -366,11 +366,11 @@ class imaging_group_class(common_class):
             Group-level: runs once, on the full fMRI sample.
             Input: the group localizer FEATs in higher_level/fmri/ (self.loc_group_names; loc_group_level_fsf()).
             Delete old ROI images if you want to start over! The output is saved in the mask directory, also saves binary mask.
-            Uses _MNI152NlLin6Asym space anatomical images to be consistent with fmriprep output (run transform_mni_atlas_space.py).
+            Uses _MNI152NLin6Asym space anatomical images to be consistent with fmriprep output (run transform_mni_atlas_space.py).
             
             First, mask thresholded functional data with pre-defined anatomical regions of interest per localizer.
-            >> fslmaths thresh_zstat1.nii.gz -mas OFG_R_MNI152NlLin6Asym.nii.gz colors_OFG_R_MNI152NlLin6Asym.nii.gz
-            >> fslmaths thresh_zstat1.nii.gz -mas VOT_L_MNI152NlLin6Asym.nii.gz symbols_VOT_L_MNI152NlLin6Asym.nii.gz
+            >> fslmaths thresh_zstat1.nii.gz -mas OFG_R_MNI152NLin6Asym.nii.gz colors_OFG_R_MNI152NLin6Asym.nii.gz
+            >> fslmaths thresh_zstat1.nii.gz -mas VOT_L_MNI152NLin6Asym.nii.gz symbols_VOT_L_MNI152NLin6Asym.nii.gz
         
             Second, get a contiguous cluster of significant voxels on thresholded zstat image, sorted by size
             >> cluster -i thresh_zstat.nii.gz --oindex=clusters_index > cluster_report.txt
@@ -393,12 +393,12 @@ class imaging_group_class(common_class):
         gfeats = [self.loc_group_names['letters'], self.loc_group_names['colors']] # gfeat directory names (letters, colors)
         for t,task in enumerate(['letters', 'colors']): # make sure in same order as anatomical mask
             
-            output_img = os.path.join(self.mask_dir, 'anatomical', '{}_{}_MNI152NlLin6Asym_zstat.nii.gz'.format(task, masks[t]))
+            output_img = os.path.join(self.mask_dir, 'anatomical', '{}_{}_MNI152NLin6Asym_zstat.nii.gz'.format(task, masks[t]))
             if not os.path.isfile(output_img):
                 
                 #### First, mask thresholded functional data with pre-defined anatomical regions of interest per localizer.
                 thresh_img = os.path.join(self.fmri_dir, '{}.gfeat'.format(gfeats[t]), 'cope1.feat', 'thresh_zstat1.nii.gz')
-                anat_mask = os.path.join(self.mask_dir, 'anatomical', '{}_MNI152NlLin6Asym.nii.gz'.format(masks[t]))
+                anat_mask = os.path.join(self.mask_dir, 'anatomical', '{}_MNI152NLin6Asym.nii.gz'.format(masks[t]))
                 cmd = 'fslmaths {} -mas {} {}'.format(thresh_img, anat_mask, output_img)
                 print(cmd)
                 results = subprocess.call(cmd, shell=True, bufsize=0)
@@ -424,7 +424,7 @@ class imaging_group_class(common_class):
             
                 #### Then threshold by intensity to get top N voxels
                 ########## FINAL MASKS LOCALIZERS ##########
-                out_topN_mask = os.path.join(self.mask_dir, 'anatomical', '{}_{}_topN_MNI152NlLin6Asym'.format(task, masks[t]))
+                out_topN_mask = os.path.join(self.mask_dir, 'anatomical', '{}_{}_topN_MNI152NLin6Asym'.format(task, masks[t]))
                 ############################################
                 # Get total voxels in Python
                 result = subprocess.run(
@@ -513,10 +513,10 @@ class imaging_group_class(common_class):
         if not os.path.isdir(machine_dir):
             os.mkdir(machine_dir)
         
-        # roi = 'harvardoxford_MNI152NlLin6Asym_2mm'
+        # roi = 'harvardoxford_MNI152NLin6Asym_2mm'
         stat = 'zstat'
         # make sure to use the same brain mask used in transform_mni_atlas_space.flatten_labels_harvard_oxford.py
-        brain_mask_path = os.path.join(self.mask_dir, 'harvardoxford_MNI152NlLin6Asym_2mm', 'HarvardOxford-{}-maxprob-thr0-2mm.nii.gz'.format('sub'))
+        brain_mask_path = os.path.join(self.mask_dir, 'harvardoxford_MNI152NLin6Asym_2mm', 'HarvardOxford-{}-maxprob-thr0-2mm.nii.gz'.format('sub'))
         mask_data = np.array(nib.load(brain_mask_path).get_fdata(), dtype=bool) # binary mask
 
         
@@ -554,7 +554,7 @@ class imaging_group_class(common_class):
                     # concat data frames
                     df_out = pd.concat([df_out,this_df],axis=0)
                     print(ev)
-            df_out.to_csv(os.path.join(machine_dir, '{}_extract_voxels_rsa_letters_{}_{}.csv'.format(subject, 'harvardoxford_MNI152NlLin6Asym_2mm', stat)), index=False)        
+            df_out.to_csv(os.path.join(machine_dir, '{}_extract_voxels_rsa_letters_{}_{}.csv'.format(subject, 'harvardoxford_MNI152NLin6Asym_2mm', stat)), index=False)        
         print('success: extract_whole_brain_rsa_letters')
 
 
@@ -572,7 +572,7 @@ class imaging_group_class(common_class):
         for subject in self.sample()['participant_id']:
             
             # load flattened mri data
-            df = pd.read_csv(os.path.join(machine_dir, '{}_extract_voxels_rsa_letters_{}_{}.csv'.format(subject, 'harvardoxford_MNI152NlLin6Asym_2mm', stat)))
+            df = pd.read_csv(os.path.join(machine_dir, '{}_extract_voxels_rsa_letters_{}_{}.csv'.format(subject, 'harvardoxford_MNI152NLin6Asym_2mm', stat)))
             df = df.loc[:, ~df.columns.str.contains('^Unnamed')]
             if 'color_name' in df.columns.values: # already processed
                 pass
@@ -601,7 +601,7 @@ class imaging_group_class(common_class):
                                                 
                 print(merged.shape)
                 merged.head()       
-                merged.to_csv(os.path.join(machine_dir, '{}_extract_voxels_rsa_letters_{}_{}.csv'.format(subject, 'harvardoxford_MNI152NlLin6Asym_2mm', stat)), index=False)
+                merged.to_csv(os.path.join(machine_dir, '{}_extract_voxels_rsa_letters_{}_{}.csv'.format(subject, 'harvardoxford_MNI152NLin6Asym_2mm', stat)), index=False)
                 print(subject)
             
         print('success: add_letter_conditions_whole_brain_rsa_letters')
