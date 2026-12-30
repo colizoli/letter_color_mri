@@ -91,8 +91,8 @@ if subject_ID:
     instr       = visual.TextStim(win, color='black', pos=(0.0, 0.0), wrapWidth=p.ww ) 
     stim_fix    = visual.TextStim(win, text='+', color='black', pos=(0.0, 0.0), height=p.fh) 
     stim_word   = visual.TextStim(win, color = 'black', pos=(0.0, 0.0), height=p.lh) # SET FONT HERE, SCALING
-    stim_word.fontFiles = [os.path.join('stimuli','HebrewUniversal.ttf')]
-    stim_word.fontFiles = [os.path.join('stimuli','Tahoma.ttf')]
+    stim_word.fontFiles = [os.path.join('stimuli', 'HebrewUniversal.ttf'),
+                       os.path.join('stimuli', 'Tahoma.ttf')] # post-hoc fix to make sure to load both fonts
     clock       = core.Clock()
     
     # Set conditions and stimulus list
